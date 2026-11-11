@@ -82,3 +82,70 @@ class Appointment(Base):
         DateTime(timezone=True),
         server_default=func.now()
     )
+
+
+# Clinical Record database model
+class ClinicalRecord(Base):
+    __tablename__ = "clinical_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    patient_id = Column(
+        Integer,
+        ForeignKey("patients.id"),
+        nullable=False
+    )
+
+    doctor_id = Column(
+        Integer,
+        ForeignKey("doctors.id"),
+        nullable=False
+    )
+
+    appointment_id = Column(
+        Integer,
+        ForeignKey("appointments.id"),
+        unique=True,
+        nullable=False
+    )
+
+    symptoms = Column(String(1000), nullable=False)
+
+    diagnosis = Column(String(1000), nullable=True)
+
+    clinical_notes = Column(String(3000), nullable=True)
+
+    treatment_plan = Column(String(3000), nullable=True)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+
+
+# Medical History database model
+class MedicalHistory(Base):
+    __tablename__ = "medical_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    patient_id = Column(
+        Integer,
+        ForeignKey("patients.id"),
+        nullable=False
+    )
+
+    category = Column(
+        String(50),
+        nullable=False
+    )
+
+    description = Column(
+        String(2000),
+        nullable=False
+    )
+
+    recorded_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )

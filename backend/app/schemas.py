@@ -111,3 +111,51 @@ class AppointmentUpdate(BaseModel):
         max_length=500
     )
     status: str | None = None
+
+
+# ==========================================
+# CLINICAL RECORD SCHEMAS
+# ==========================================
+
+class ClinicalRecordCreate(BaseModel):
+    patient_id: int
+    doctor_id: int
+    appointment_id: int
+    symptoms: str = Field(..., min_length=1, max_length=1000)
+    diagnosis: str | None = Field(default=None, max_length=1000)
+    clinical_notes: str | None = Field(default=None, max_length=3000)
+    treatment_plan: str | None = Field(default=None, max_length=3000)
+
+
+class ClinicalRecordResponse(BaseModel):
+    id: int
+    patient_id: int = Field(gt=0)
+    doctor_id: int = Field(gt=0)
+    appointment_id: int = Field(gt=0)
+    symptoms: str
+    diagnosis: str | None
+    clinical_notes: str | None
+    treatment_plan: str | None
+    created_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
+# ==========================================
+# MEDICAL HISTORY SCHEMAS
+# ==========================================
+
+class MedicalHistoryCreate(BaseModel):
+    patient_id: int
+    category: str = Field(..., min_length=1, max_length=50)
+    description: str = Field(..., min_length=1, max_length=2000)
+
+
+class MedicalHistoryResponse(BaseModel):
+    id: int
+    patient_id: int = Field(gt=0)
+    category: str
+    description: str
+    recorded_at: datetime | None
+
+    model_config = {"from_attributes": True}

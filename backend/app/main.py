@@ -19,8 +19,6 @@ app = FastAPI(
 )
 
 # Create database tables
-Base.metadata.create_all(bind=engine)
-
 
 @app.get("/")
 def home():
@@ -528,4 +526,238 @@ def delete_appointment(
     return {
         "message": "Appointment deleted successfully",
         "appointment_id": appointment_id
+    }
+
+
+# ==========================================
+# CLINICAL RECORD MANAGEMENT APIs
+# ==========================================
+
+# Create a clinical record
+@app.post(
+    "/clinical-records/",
+    response_model=schemas.ClinicalRecordResponse
+)
+def create_clinical_record(
+    record: schemas.ClinicalRecordCreate,
+    db: Session = Depends(get_db)
+):
+    # Check whether patient exists
+    patient = db.query(models.Patient).filter(
+        models.Patient.id == record.patient_id
+    ).first()
+
+    if not patient:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found"
+        )
+
+    # Check whether doctor exists
+    doctor = db.query(models.Doctor).filter(
+        models.Doctor.id == record.doctor_id
+    ).first()
+
+    if not doctor:
+        raise HTTPException(
+            status_code=404,
+            detail="Doctor not found"
+        )
+
+    # Check whether appointment exists
+    appointment = db.query(models.Appointment).filter(
+        models.Appointment.id == record.appointment_id
+    ).first()
+
+    if not appointment:
+        raise HTTPException(
+            status_code=404,
+            detail="Appointment not found"
+        )
+
+    # Verify appointment belongs to patient and doctor
+    if (
+        appointment.patient_id != record.patient_id
+        or appointment.doctor_id != record.doctor_id
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Appointment does not match the selected patient and doctor"
+        )
+
+    # Prevent records for cancelled appointments
+    if appointment.status == "Cancelled":
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot create a clinical record for a cancelled appointment"
+        )
+
+    # Prevent duplicate clinical records
+    existing_record = db.query(
+        models.ClinicalRecord
+    ).filter(
+        models.ClinicalRecord.appointment_id == record.appointment_id
+    ).first()
+
+    if existing_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Clinical record already exists for this appointment"
+        )
+
+    # Create clinical record
+    new_record = models.ClinicalRecord(
+        patient_id=record.patient_id,
+        doctor_id=record.doctor_id,
+        appointment_id=record.appointment_id,
+        symptoms=record.symptoms,
+        diagnosis=record.diagnosis,
+        clinical_notes=record.clinical_notes,
+        treatment_plan=record.treatment_plan
+    )
+
+    try:
+        db.add(new_record)
+        db.commit()
+        db.refresh(new_record)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Could not create clinical record"
+        )
+
+    return new_record
+
+
+# Get all clinical records
+@app.get(
+    "/clinical-records/",
+    response_model=list[schemas.ClinicalRecordResponse]
+)
+def get_clinical_records(
+    db: Session = Depends(get_db)
+):
+    return db.query(models.ClinicalRecord).order_by(
+        models.ClinicalRecord.created_at.desc()
+    ).all()
+
+
+# Get clinical record by ID
+@app.get(
+    "/clinical-records/{record_id}",
+    response_model=schemas.ClinicalRecordResponse
+)
+def get_clinical_record(
+    record_id: int,
+    db: Session = Depends(get_db)
+):
+    record = db.query(
+        models.ClinicalRecord
+    ).filter(
+        models.ClinicalRecord.id == record_id
+    ).first()
+
+    if not record:
+        raise HTTPException(
+            status_code=404,
+            detail="Clinical record not found"
+        )
+
+    return record
+
+
+# ==========================================
+# MEDICAL HISTORY MANAGEMENT APIs
+# ==========================================
+
+# Add medical history for a patient
+@app.post(
+    "/medical-history/",
+    response_model=schemas.MedicalHistoryResponse
+)
+def create_medical_history(
+    history: schemas.MedicalHistoryCreate,
+    db: Session = Depends(get_db)
+):
+    # Check whether patient exists
+    patient = db.query(models.Patient).filter(
+        models.Patient.id == history.patient_id
+    ).first()
+
+    if not patient:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found"
+        )
+
+    # Create medical history entry
+    new_history = models.MedicalHistory(
+        patient_id=history.patient_id,
+        category=history.category,
+        description=history.description
+    )
+
+    db.add(new_history)
+    db.commit()
+    db.refresh(new_history)
+
+    return new_history
+
+
+# Get all medical history entries for a patient
+@app.get(
+    "/medical-history/patient/{patient_id}",
+    response_model=list[schemas.MedicalHistoryResponse]
+)
+def get_patient_medical_history(
+    patient_id: int,
+    db: Session = Depends(get_db)
+):
+    # Check whether patient exists
+    patient = db.query(models.Patient).filter(
+        models.Patient.id == patient_id
+    ).first()
+
+    if not patient:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found"
+        )
+
+    history = db.query(
+        models.MedicalHistory
+    ).filter(
+        models.MedicalHistory.patient_id == patient_id
+    ).order_by(
+        models.MedicalHistory.recorded_at.desc()
+    ).all()
+
+    return history
+
+
+# Delete a medical history entry
+@app.delete("/medical-history/{history_id}")
+def delete_medical_history(
+    history_id: int,
+    db: Session = Depends(get_db)
+):
+    history = db.query(
+        models.MedicalHistory
+    ).filter(
+        models.MedicalHistory.id == history_id
+    ).first()
+
+    if not history:
+        raise HTTPException(
+            status_code=404,
+            detail="Medical history entry not found"
+        )
+
+    db.delete(history)
+    db.commit()
+
+    return {
+        "message": "Medical history entry deleted successfully",
+        "history_id": history_id
     }
