@@ -2,12 +2,11 @@
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from backend.app.database import (
-    Base,
-    engine,
-    get_db
-)
+from backend.app.database import get_db
 from backend.app import models, schemas
+from backend.app.routers import auth
+from backend.app.routers.auth import require_roles
+
 
 app = FastAPI(
     title="Smart OPD Platform",
@@ -18,7 +17,8 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Create database tables
+app.include_router(auth.router)
+
 
 @app.get("/")
 def home():
@@ -37,17 +37,22 @@ def health_check():
     }
 
 
+# =====================================
+# PATIENT MANAGEMENT APIs
+# =====================================
+
 # Register a new patient
 @app.post("/patients/", response_model=schemas.PatientResponse)
 def create_patient(
     patient: schemas.PatientCreate,
-    db: Session = Depends(get_db)
-):
-    existing_patient = (
-        db.query(models.Patient)
-        .filter(models.Patient.phone == patient.phone)
-        .first()
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist")
     )
+):
+    existing_patient = db.query(models.Patient).filter(
+        models.Patient.phone == patient.phone
+    ).first()
 
     if existing_patient:
         raise HTTPException(
@@ -70,22 +75,92 @@ def create_patient(
 
 
 # Get all patients
-@app.get("/patients/", response_model=list[schemas.PatientResponse])
-def get_patients(db: Session = Depends(get_db)):
-    return db.query(models.Patient).all()
+
+@app.get(
+    "/patients/",
+    response_model=list[schemas.PatientResponse]
+)
+def get_patients(
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist", "Doctor")
+    )
+):
+    # Admin and Receptionist can see all patients
+    if current_user.role in ["Admin", "Receptionist"]:
+        return db.query(models.Patient).all()
+
+    # Find the doctor's profile linked to the logged-in account
+    doctor = db.query(models.Doctor).filter(
+        models.Doctor.user_id == current_user.id
+    ).first()
+
+    if not doctor:
+        raise HTTPException(
+            status_code=404,
+            detail="Doctor profile not found"
+        )
+
+    # Return only patients who have appointments with this doctor
+    patients = (
+        db.query(models.Patient)
+        .join(
+            models.Appointment,
+            models.Patient.id == models.Appointment.patient_id
+        )
+        .filter(models.Appointment.doctor_id == doctor.id)
+        .distinct()
+        .all()
+    )
+
+    return patients
 
 
 # Get patient by ID
-@app.get("/patients/{patient_id}", response_model=schemas.PatientResponse)
+
+@app.get(
+    "/patients/{patient_id}",
+    response_model=schemas.PatientResponse
+)
 def get_patient(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist", "Doctor")
+    )
 ):
     patient = db.query(models.Patient).filter(
         models.Patient.id == patient_id
     ).first()
 
     if not patient:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found"
+        )
+
+    # Admin and Receptionist can view all patient profiles
+    if current_user.role in ["Admin", "Receptionist"]:
+        return patient
+
+    # Find the logged-in doctor's profile
+    doctor = db.query(models.Doctor).filter(
+        models.Doctor.user_id == current_user.id
+    ).first()
+
+    if not doctor:
+        raise HTTPException(
+            status_code=404,
+            detail="Doctor profile not found"
+        )
+
+    # Check whether this patient has an appointment with this doctor
+    appointment = db.query(models.Appointment).filter(
+        models.Appointment.patient_id == patient_id,
+        models.Appointment.doctor_id == doctor.id
+    ).first()
+
+    if not appointment:
         raise HTTPException(
             status_code=404,
             detail="Patient not found"
@@ -102,7 +177,10 @@ def get_patient(
 def update_patient(
     patient_id: int,
     patient_data: schemas.PatientUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist")
+    )
 ):
     patient = db.query(models.Patient).filter(
         models.Patient.id == patient_id
@@ -139,11 +217,14 @@ def update_patient(
     return patient
 
 
-# Delete patient
+# Delete patient - Admin only
 @app.delete("/patients/{patient_id}")
 def delete_patient(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin")
+    )
 ):
     patient = db.query(models.Patient).filter(
         models.Patient.id == patient_id
@@ -168,14 +249,17 @@ def delete_patient(
 # DOCTOR MANAGEMENT APIs
 # =====================================
 
-# Register a new doctor
+# Register a new doctor - Admin only
 @app.post(
     "/doctors/",
     response_model=schemas.DoctorResponse
 )
 def create_doctor(
     doctor: schemas.DoctorCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin")
+    )
 ):
     existing_doctor = db.query(models.Doctor).filter(
         (models.Doctor.phone == doctor.phone) |
@@ -209,7 +293,12 @@ def create_doctor(
     "/doctors/",
     response_model=list[schemas.DoctorResponse]
 )
-def get_doctors(db: Session = Depends(get_db)):
+def get_doctors(
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist")
+    )
+):
     return db.query(models.Doctor).all()
 
 
@@ -220,7 +309,10 @@ def get_doctors(db: Session = Depends(get_db)):
 )
 def get_doctor(
     doctor_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist")
+    )
 ):
     doctor = db.query(models.Doctor).filter(
         models.Doctor.id == doctor_id
@@ -235,7 +327,7 @@ def get_doctor(
     return doctor
 
 
-# Update doctor details
+# Update doctor details - Admin only
 @app.put(
     "/doctors/{doctor_id}",
     response_model=schemas.DoctorResponse
@@ -243,7 +335,10 @@ def get_doctor(
 def update_doctor(
     doctor_id: int,
     doctor_data: schemas.DoctorUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin")
+    )
 ):
     doctor = db.query(models.Doctor).filter(
         models.Doctor.id == doctor_id
@@ -292,11 +387,14 @@ def update_doctor(
     return doctor
 
 
-# Delete doctor
+# Delete doctor - Admin only
 @app.delete("/doctors/{doctor_id}")
 def delete_doctor(
     doctor_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin")
+    )
 ):
     doctor = db.query(models.Doctor).filter(
         models.Doctor.id == doctor_id
@@ -317,9 +415,9 @@ def delete_doctor(
     }
 
 
-# ==============================
-# APPOINTMENT MANAGEMENT
-# ==============================
+# =====================================
+# APPOINTMENT MANAGEMENT APIs
+# =====================================
 
 # Book a new appointment
 @app.post(
@@ -328,9 +426,11 @@ def delete_doctor(
 )
 def create_appointment(
     appointment: schemas.AppointmentCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist")
+    )
 ):
-    # Check whether patient exists
     patient = db.query(models.Patient).filter(
         models.Patient.id == appointment.patient_id
     ).first()
@@ -341,7 +441,6 @@ def create_appointment(
             detail="Patient not found"
         )
 
-    # Check whether doctor exists
     doctor = db.query(models.Doctor).filter(
         models.Doctor.id == appointment.doctor_id
     ).first()
@@ -352,7 +451,6 @@ def create_appointment(
             detail="Doctor not found"
         )
 
-    # Prevent double booking
     existing_appointment = db.query(
         models.Appointment
     ).filter(
@@ -365,7 +463,10 @@ def create_appointment(
     if existing_appointment:
         raise HTTPException(
             status_code=409,
-            detail="Doctor already has an appointment at this time"
+            detail=(
+                "Doctor already has an appointment "
+                "at this time"
+            )
         )
 
     new_appointment = models.Appointment(
@@ -382,15 +483,35 @@ def create_appointment(
     return new_appointment
 
 
-# Get all appointments
+# Get appointments based on user role
 @app.get(
     "/appointments/",
     response_model=list[schemas.AppointmentResponse]
 )
 def get_appointments(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist", "Doctor")
+    )
 ):
-    return db.query(models.Appointment).all()
+    query = db.query(models.Appointment)
+
+    if current_user.role == "Doctor":
+        doctor = db.query(models.Doctor).filter(
+            models.Doctor.user_id == current_user.id
+        ).first()
+
+        if not doctor:
+            raise HTTPException(
+                status_code=404,
+                detail="Doctor profile not linked to this account"
+            )
+
+        query = query.filter(
+            models.Appointment.doctor_id == doctor.id
+        )
+
+    return query.all()
 
 
 # Get appointment by ID
@@ -400,7 +521,10 @@ def get_appointments(
 )
 def get_appointment(
     appointment_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist", "Doctor")
+    )
 ):
     appointment = db.query(
         models.Appointment
@@ -413,6 +537,23 @@ def get_appointment(
             status_code=404,
             detail="Appointment not found"
         )
+
+    if current_user.role == "Doctor":
+        doctor = db.query(models.Doctor).filter(
+            models.Doctor.user_id == current_user.id
+        ).first()
+
+        if not doctor:
+            raise HTTPException(
+                status_code=404,
+                detail="Doctor profile not linked"
+            )
+
+        if appointment.doctor_id != doctor.id:
+            raise HTTPException(
+                status_code=404,
+                detail="Appointment not found"
+            )
 
     return appointment
 
@@ -425,7 +566,10 @@ def get_appointment(
 def update_appointment(
     appointment_id: int,
     appointment_data: schemas.AppointmentUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist", "Doctor")
+    )
 ):
     appointment = db.query(
         models.Appointment
@@ -439,11 +583,39 @@ def update_appointment(
             detail="Appointment not found"
         )
 
+    # Doctors can update only their own appointments
+    if current_user.role == "Doctor":
+        doctor = db.query(models.Doctor).filter(
+            models.Doctor.user_id == current_user.id
+        ).first()
+
+        if not doctor:
+            raise HTTPException(
+                status_code=404,
+                detail="Doctor profile not linked"
+            )
+
+        if appointment.doctor_id != doctor.id:
+            raise HTTPException(
+                status_code=404,
+                detail="Appointment not found"
+            )
+
     update_data = appointment_data.model_dump(
         exclude_unset=True
     )
 
-    # Validate patient if being changed
+    # Doctors cannot reassign appointments to another doctor
+    if (
+        current_user.role == "Doctor"
+        and "doctor_id" in update_data
+        and update_data["doctor_id"] != doctor.id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Doctors cannot reassign appointments"
+        )
+
     if "patient_id" in update_data:
         patient = db.query(models.Patient).filter(
             models.Patient.id == update_data["patient_id"]
@@ -455,19 +627,17 @@ def update_appointment(
                 detail="Patient not found"
             )
 
-    # Validate doctor if being changed
     if "doctor_id" in update_data:
-        doctor = db.query(models.Doctor).filter(
+        doctor_exists = db.query(models.Doctor).filter(
             models.Doctor.id == update_data["doctor_id"]
         ).first()
 
-        if not doctor:
+        if not doctor_exists:
             raise HTTPException(
                 status_code=404,
                 detail="Doctor not found"
             )
 
-    # Check for double booking after update
     new_doctor_id = update_data.get(
         "doctor_id", appointment.doctor_id
     )
@@ -480,7 +650,9 @@ def update_appointment(
         "doctor_id" in update_data
         or "appointment_date" in update_data
     ):
-        conflict = db.query(models.Appointment).filter(
+        conflict = db.query(
+            models.Appointment
+        ).filter(
             models.Appointment.doctor_id == new_doctor_id,
             models.Appointment.appointment_date == new_date,
             models.Appointment.status == "Scheduled",
@@ -490,7 +662,10 @@ def update_appointment(
         if conflict:
             raise HTTPException(
                 status_code=409,
-                detail="Doctor already has an appointment at this time"
+                detail=(
+                    "Doctor already has an appointment "
+                    "at this time"
+                )
             )
 
     for key, value in update_data.items():
@@ -506,7 +681,10 @@ def update_appointment(
 @app.delete("/appointments/{appointment_id}")
 def delete_appointment(
     appointment_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Receptionist")
+    )
 ):
     appointment = db.query(
         models.Appointment
@@ -529,9 +707,11 @@ def delete_appointment(
     }
 
 
-# ==========================================
+# =====================================
 # CLINICAL RECORD MANAGEMENT APIs
-# ==========================================
+# ADMIN AND DOCTOR ACCESS
+# =====================================
+
 
 # Create a clinical record
 @app.post(
@@ -540,9 +720,11 @@ def delete_appointment(
 )
 def create_clinical_record(
     record: schemas.ClinicalRecordCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Doctor")
+    )
 ):
-    # Check whether patient exists
     patient = db.query(models.Patient).filter(
         models.Patient.id == record.patient_id
     ).first()
@@ -553,7 +735,6 @@ def create_clinical_record(
             detail="Patient not found"
         )
 
-    # Check whether doctor exists
     doctor = db.query(models.Doctor).filter(
         models.Doctor.id == record.doctor_id
     ).first()
@@ -564,7 +745,14 @@ def create_clinical_record(
             detail="Doctor not found"
         )
 
-    # Check whether appointment exists
+    # Verify Doctor account ownership
+    if current_user.role == "Doctor":
+        if doctor.user_id != current_user.id:
+            raise HTTPException(
+                status_code=404,
+                detail="Doctor profile not found"
+            )
+
     appointment = db.query(models.Appointment).filter(
         models.Appointment.id == record.appointment_id
     ).first()
@@ -575,37 +763,34 @@ def create_clinical_record(
             detail="Appointment not found"
         )
 
-    # Verify appointment belongs to patient and doctor
     if (
         appointment.patient_id != record.patient_id
         or appointment.doctor_id != record.doctor_id
     ):
         raise HTTPException(
             status_code=400,
-            detail="Appointment does not match the selected patient and doctor"
+            detail="Appointment does not match patient and doctor"
         )
 
-    # Prevent records for cancelled appointments
     if appointment.status == "Cancelled":
         raise HTTPException(
             status_code=400,
-            detail="Cannot create a clinical record for a cancelled appointment"
+            detail="Cannot create a record for a cancelled appointment"
         )
 
-    # Prevent duplicate clinical records
     existing_record = db.query(
         models.ClinicalRecord
     ).filter(
-        models.ClinicalRecord.appointment_id == record.appointment_id
+        models.ClinicalRecord.appointment_id
+        == record.appointment_id
     ).first()
 
     if existing_record:
         raise HTTPException(
             status_code=409,
-            detail="Clinical record already exists for this appointment"
+            detail="Clinical record already exists"
         )
 
-    # Create clinical record
     new_record = models.ClinicalRecord(
         patient_id=record.patient_id,
         doctor_id=record.doctor_id,
@@ -636,9 +821,30 @@ def create_clinical_record(
     response_model=list[schemas.ClinicalRecordResponse]
 )
 def get_clinical_records(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Doctor")
+    )
 ):
-    return db.query(models.ClinicalRecord).order_by(
+    query = db.query(models.ClinicalRecord)
+
+    # Doctors can see only their own clinical records
+    if current_user.role == "Doctor":
+        doctor = db.query(models.Doctor).filter(
+            models.Doctor.user_id == current_user.id
+        ).first()
+
+        if not doctor:
+            raise HTTPException(
+                status_code=404,
+                detail="Doctor profile not found"
+            )
+
+        query = query.filter(
+            models.ClinicalRecord.doctor_id == doctor.id
+        )
+
+    return query.order_by(
         models.ClinicalRecord.created_at.desc()
     ).all()
 
@@ -650,7 +856,10 @@ def get_clinical_records(
 )
 def get_clinical_record(
     record_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Doctor")
+    )
 ):
     record = db.query(
         models.ClinicalRecord
@@ -664,12 +873,31 @@ def get_clinical_record(
             detail="Clinical record not found"
         )
 
+    # Doctors can view only their own clinical records
+    if current_user.role == "Doctor":
+        doctor = db.query(models.Doctor).filter(
+            models.Doctor.user_id == current_user.id
+        ).first()
+
+        if not doctor:
+            raise HTTPException(
+                status_code=404,
+                detail="Doctor profile not found"
+            )
+
+        if record.doctor_id != doctor.id:
+            raise HTTPException(
+                status_code=404,
+                detail="Clinical record not found"
+            )
+
     return record
 
 
-# ==========================================
+# =====================================
 # MEDICAL HISTORY MANAGEMENT APIs
-# ==========================================
+# TEMPORARILY ADMIN ONLY
+# =====================================
 
 # Add medical history for a patient
 @app.post(
@@ -678,9 +906,11 @@ def get_clinical_record(
 )
 def create_medical_history(
     history: schemas.MedicalHistoryCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin")
+    )
 ):
-    # Check whether patient exists
     patient = db.query(models.Patient).filter(
         models.Patient.id == history.patient_id
     ).first()
@@ -691,7 +921,6 @@ def create_medical_history(
             detail="Patient not found"
         )
 
-    # Create medical history entry
     new_history = models.MedicalHistory(
         patient_id=history.patient_id,
         category=history.category,
@@ -705,16 +934,18 @@ def create_medical_history(
     return new_history
 
 
-# Get all medical history entries for a patient
+# Get medical history for a patient
 @app.get(
     "/medical-history/patient/{patient_id}",
     response_model=list[schemas.MedicalHistoryResponse]
 )
 def get_patient_medical_history(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin", "Doctor")
+    )
 ):
-    # Check whether patient exists
     patient = db.query(models.Patient).filter(
         models.Patient.id == patient_id
     ).first()
@@ -724,6 +955,32 @@ def get_patient_medical_history(
             status_code=404,
             detail="Patient not found"
         )
+
+    # Admin can view all patients' medical history
+    if current_user.role == "Doctor":
+
+        # Find the doctor's linked profile
+        doctor = db.query(models.Doctor).filter(
+            models.Doctor.user_id == current_user.id
+        ).first()
+
+        if not doctor:
+            raise HTTPException(
+                status_code=404,
+                detail="Doctor profile not found"
+            )
+
+        # Check whether the patient has an appointment with this doctor
+        appointment = db.query(models.Appointment).filter(
+            models.Appointment.patient_id == patient_id,
+            models.Appointment.doctor_id == doctor.id
+        ).first()
+
+        if not appointment:
+            raise HTTPException(
+                status_code=404,
+                detail="Patient not found"
+            )
 
     history = db.query(
         models.MedicalHistory
@@ -736,11 +993,14 @@ def get_patient_medical_history(
     return history
 
 
-# Delete a medical history entry
+# Delete medical history entry - Admin only
 @app.delete("/medical-history/{history_id}")
 def delete_medical_history(
     history_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("Admin")
+    )
 ):
     history = db.query(
         models.MedicalHistory

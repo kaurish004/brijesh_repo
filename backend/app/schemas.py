@@ -1,5 +1,7 @@
-from pydantic import BaseModel, Field
 from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, EmailStr
 
 
 class PatientCreate(BaseModel):
@@ -157,5 +159,35 @@ class MedicalHistoryResponse(BaseModel):
     category: str
     description: str
     recorded_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
+# ==========================================
+# USER AUTHENTICATION SCHEMAS
+# ==========================================
+class UserRegister(BaseModel):
+    name: str = Field(min_length=2, max_length=150)
+
+    email: EmailStr
+
+    password: str = Field(min_length=8, max_length=72)
+
+    role: Literal["Admin", "Receptionist", "Doctor"]
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+
+    password: str = Field(min_length=1, max_length=72)
+
+
+class UserResponse(BaseModel):
+    id: int
+    name: str
+    email: EmailStr
+    role: str
+    is_active: bool
+    created_at: datetime | None
 
     model_config = {"from_attributes": True}

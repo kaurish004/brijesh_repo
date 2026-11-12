@@ -31,6 +31,13 @@ class Doctor(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        unique=True,
+        nullable=True
+    )
+
     full_name = Column(String(150), nullable=False)
 
     specialization = Column(String(100), nullable=False)
