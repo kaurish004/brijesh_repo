@@ -1,4 +1,6 @@
-from sqlalchemy import (Column, Integer, String, DateTime, ForeignKey)
+from sqlalchemy import (
+    Column, Integer, String, DateTime, ForeignKey, Boolean, CheckConstraint
+)
 from sqlalchemy.sql import func
 
 from backend.app.database import Base
@@ -28,6 +30,13 @@ class Doctor(Base):
     __tablename__ = "doctors"
 
     id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        unique=True,
+        nullable=True
+    )
 
     full_name = Column(String(150), nullable=False)
 
@@ -146,6 +155,35 @@ class MedicalHistory(Base):
     )
 
     recorded_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+
+
+# User database model
+class User(Base):
+    __tablename__ = "users"
+
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('Admin', 'Receptionist', 'Doctor')",
+            name="check_valid_user_role"
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    name = Column(String(150), nullable=False)
+
+    email = Column(String(255), unique=True, nullable=False, index=True)
+
+    password_hash = Column(String(255), nullable=False)
+
+    role = Column(String(20), nullable=False)
+
+    is_active = Column(Boolean, default=True, nullable=False)
+
+    created_at = Column(
         DateTime(timezone=True),
         server_default=func.now()
     )
