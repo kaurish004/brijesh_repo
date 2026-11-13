@@ -1,7 +1,8 @@
-
 import { useState } from 'react'
 import './App.css'
 import AdminDashboard from './components/AdminDashboard'
+import PatientManagement from './components/PatientManagement'
+import UserManagement from './components/UserManagement'
 
 const API_URL = 'http://127.0.0.1:8000'
 
@@ -10,6 +11,7 @@ function App() {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [currentPage, setCurrentPage] = useState('dashboard')
 
   const [user, setUser] = useState(() => {
     const savedUser = sessionStorage.getItem('user')
@@ -52,7 +54,7 @@ function App() {
       sessionStorage.setItem('user', JSON.stringify(profileData))
 
       setUser(profileData)
-
+      setCurrentPage('dashboard')
     } catch (err) {
       setError(err.message || 'Something went wrong')
     } finally {
@@ -66,15 +68,31 @@ function App() {
     setUser(null)
     setPassword('')
     setError('')
+    setCurrentPage('dashboard')
   }
 
-  // Show the dashboard based on the authenticated role
   if (user) {
     if (user.role === 'Admin') {
+      if (currentPage === 'patients') {
+        return (
+          <PatientManagement
+            onBack={() => setCurrentPage('dashboard')}
+          />
+        )
+      }
+      if (currentPage === 'users') {
+        return (
+          <UserManagement
+            onBack={() => setCurrentPage('dashboard')}
+          />
+        )
+      }
+
       return (
         <AdminDashboard
           user={user}
           onLogout={handleLogout}
+          onNavigate={setCurrentPage}
         />
       )
     }
@@ -95,7 +113,6 @@ function App() {
   return (
     <div className="login-page">
       <div className="login-container">
-
         <div className="login-left">
           <div className="brand">
             <div className="brand-icon">+</div>
@@ -131,7 +148,6 @@ function App() {
 
         <div className="login-right">
           <div className="login-card">
-
             <div className="mobile-brand">
               <div className="brand-icon">+</div>
               <h2>Smart OPD</h2>
@@ -183,10 +199,8 @@ function App() {
               <p>Secure access for authorized hospital staff.</p>
               <span>Admin · Receptionist · Doctor</span>
             </div>
-
           </div>
         </div>
-
       </div>
     </div>
   )

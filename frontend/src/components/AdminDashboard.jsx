@@ -4,7 +4,7 @@ import './AdminDashboard.css'
 
 const API_URL = 'http://127.0.0.1:8000'
 
-function AdminDashboard({ user, onLogout }) {
+function AdminDashboard({ user, onLogout, onNavigate }) {
   const [stats, setStats] = useState({
     patients: 0,
     doctors: 0,
@@ -22,7 +22,9 @@ function AdminDashboard({ user, onLogout }) {
         const token = sessionStorage.getItem('access_token')
 
         if (!token) {
-          throw new Error('Authentication token not found. Please log in again.')
+          throw new Error(
+            'Authentication token not found. Please log in again.'
+          )
         }
 
         const headers = {
@@ -76,7 +78,7 @@ function AdminDashboard({ user, onLogout }) {
           }
         })
 
-        // Show the newest appointments first
+        // Show newest appointments first
         enrichedAppointments.sort(
           (a, b) =>
             new Date(b.appointment_date) -
@@ -84,7 +86,6 @@ function AdminDashboard({ user, onLogout }) {
         )
 
         setAppointments(enrichedAppointments)
-
       } catch (error) {
         setDataError(error.message)
       } finally {
@@ -126,21 +127,74 @@ function AdminDashboard({ user, onLogout }) {
         <p className="menu-heading">MAIN MENU</p>
 
         <nav className="sidebar-menu">
-          <a className="menu-item active" href="#dashboard">▦ Dashboard</a>
-          <a className="menu-item" href="#patients">♙ Patients</a>
-          <a className="menu-item" href="#doctors">⚕ Doctors</a>
-          <a className="menu-item" href="#appointments">▣ Appointments</a>
-          <a className="menu-item" href="#queue">☷ OPD Queue</a>
+
+          <button
+            className="menu-item active"
+            onClick={() => onNavigate('dashboard')}
+          >
+            ▦ Dashboard
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={() => onNavigate('patients')}
+          >
+            ♙ Patients
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={() => alert('Doctor management coming next')}
+          >
+            ⚕ Doctors
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={() => alert('Appointment management coming next')}
+          >
+            ▣ Appointments
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={() => alert('OPD Queue coming next')}
+          >
+            ☷ OPD Queue
+          </button>
 
           <p className="menu-heading">CLINICAL</p>
 
-          <a className="menu-item" href="#records">▤ Clinical Records</a>
-          <a className="menu-item" href="#history">♡ Medical History</a>
+          <button
+            className="menu-item"
+            onClick={() => alert('Clinical Records coming next')}
+          >
+            ▤ Clinical Records
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={() => alert('Medical History coming next')}
+          >
+            ♡ Medical History
+          </button>
 
           <p className="menu-heading">ADMINISTRATION</p>
 
-          <a className="menu-item" href="#users">♧ User Management</a>
-          <a className="menu-item" href="#settings">⚙ Settings</a>
+          <button
+            className="menu-item"
+            onClick={() => onNavigate('users')}
+          >
+            ♧ User Management
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={() => alert('Settings coming next')}
+          >
+            ⚙ Settings
+          </button>
+
         </nav>
 
         <button className="logout-button" onClick={onLogout}>
@@ -232,30 +286,38 @@ function AdminDashboard({ user, onLogout }) {
           </div>
 
           <div className="quick-actions">
-            <button onClick={() => alert('Patient management coming next')}>
+
+            <button onClick={() => onNavigate('patients')}>
               <span>♙</span>
               Register Patient
             </button>
 
-            <button onClick={() => alert('Doctor management coming next')}>
+            <button
+              onClick={() => alert('Doctor management coming next')}
+            >
               <span>⚕</span>
               Manage Doctors
             </button>
 
-            <button onClick={() => alert('Appointment management coming next')}>
+            <button
+              onClick={() => alert('Appointment management coming next')}
+            >
               <span>▣</span>
               View Appointments
             </button>
 
-            <button onClick={() => alert('User management coming next')}>
+            <button
+              onClick={() => onNavigate('users')}
+            >
               <span>♧</span>
               Manage Users
             </button>
+
           </div>
 
         </section>
 
-        {/* Recent Appointments Table */}
+        {/* Recent Appointments */}
         <section className="dashboard-section">
 
           <div className="section-heading">
@@ -297,13 +359,9 @@ function AdminDashboard({ user, onLogout }) {
                   appointments.map((appointment) => (
                     <tr key={appointment.id}>
                       <td>#{appointment.id}</td>
-
                       <td>{appointment.patientName}</td>
-
                       <td>{appointment.doctorName}</td>
-
                       <td>{formatDate(appointment.appointment_date)}</td>
-
                       <td>
                         <span
                           className={`appointment-status ${
