@@ -183,7 +183,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
 
           <button
             className="menu-item"
-            onClick={() => alert('User management coming next')}
+            onClick={() => onNavigate('users')}
           >
             ♧ User Management
           </button>
@@ -307,7 +307,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
             </button>
 
             <button
-              onClick={() => alert('User management coming next')}
+              onClick={() => onNavigate('users')}
             >
               <span>♧</span>
               Manage Users

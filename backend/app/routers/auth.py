@@ -150,6 +150,25 @@ def get_my_profile(
 
 
 # ==========================================
+# ADMIN-ONLY GET ALL USERS API
+# ==========================================
+
+@router.get(
+    "/users",
+    response_model=list[schemas.UserResponse]
+)
+def get_all_users(
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(get_current_admin)
+):
+    users = db.query(models.User).order_by(
+        models.User.id.desc()
+    ).all()
+
+    return users
+
+
+# ==========================================
 # ADMIN-ONLY USER CREATION API
 # ==========================================
 

@@ -1,8 +1,8 @@
-
 import { useState } from 'react'
 import './App.css'
 import AdminDashboard from './components/AdminDashboard'
 import PatientManagement from './components/PatientManagement'
+import UserManagement from './components/UserManagement'
 
 const API_URL = 'http://127.0.0.1:8000'
 
@@ -76,6 +76,13 @@ function App() {
       if (currentPage === 'patients') {
         return (
           <PatientManagement
+            onBack={() => setCurrentPage('dashboard')}
+          />
+        )
+      }
+      if (currentPage === 'users') {
+        return (
+          <UserManagement
             onBack={() => setCurrentPage('dashboard')}
           />
         )
