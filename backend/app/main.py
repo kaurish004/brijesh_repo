@@ -1,7 +1,7 @@
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
-
+from sqlalchemy.exc import IntegrityError
 from backend.app.database import get_db
 from backend.app import models, schemas
 from backend.app.routers import auth
@@ -401,6 +401,7 @@ def update_doctor(
 
 
 # Delete doctor - Admin only
+# Delete doctor - Admin only
 @app.delete("/doctors/{doctor_id}")
 def delete_doctor(
     doctor_id: int,
@@ -419,8 +420,38 @@ def delete_doctor(
             detail="Doctor not found"
         )
 
-    db.delete(doctor)
-    db.commit()
+    # Check for linked appointments
+    linked_appointment = db.query(models.Appointment).filter(
+        models.Appointment.doctor_id == doctor_id
+    ).first()
+
+    if linked_appointment:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete this doctor because appointments are linked to this doctor."
+        )
+
+    # Check for linked clinical records
+    linked_record = db.query(models.ClinicalRecord).filter(
+        models.ClinicalRecord.doctor_id == doctor_id
+    ).first()
+
+    if linked_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete this doctor because clinical records are linked to this doctor."
+        )
+
+    try:
+        db.delete(doctor)
+        db.commit()
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete this doctor because other records are linked to this doctor."
+        )
 
     return {
         "message": "Doctor deleted successfully",
