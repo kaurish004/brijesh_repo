@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from 'react'
 import './AdminDashboard.css'
 
@@ -153,7 +152,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
 
           <button
             className="menu-item"
-            onClick={() => alert('Doctor management coming next')}
+            onClick={() => onNavigate('doctors')}
           >
             ⚕ Doctors
           </button>
@@ -291,8 +290,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
             <div>
               <h2>Quick Actions</h2>
               <p>Frequently used hospital operations</p>
-            </div>
-
+          </div>
            <button
               type="button"
               className={`refresh-button ${refreshing ? 'is-refreshing' : ''}`}
@@ -311,9 +309,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
               Register Patient
             </button>
 
-            <button
-              onClick={() => alert('Doctor management coming next')}
-            >
+            <button onClick={() => onNavigate('doctors')}>
               <span>⚕</span>
               Manage Doctors
             </button>
@@ -331,7 +327,6 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
             </button>
 
           </div>
-
         </section>
 
         {/* Recent Appointments */}

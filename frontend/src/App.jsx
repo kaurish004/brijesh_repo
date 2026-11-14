@@ -3,6 +3,7 @@ import './App.css'
 import AdminDashboard from './components/AdminDashboard'
 import PatientManagement from './components/PatientManagement'
 import UserManagement from './components/UserManagement'
+import DoctorManagement from './components/DoctorManagement'
 
 const API_URL = 'http://127.0.0.1:8000'
 
@@ -83,6 +84,13 @@ function App() {
       if (currentPage === 'users') {
         return (
           <UserManagement
+            onBack={() => setCurrentPage('dashboard')}
+          />
+        )
+      }
+      if (currentPage === 'doctors') {
+        return (
+          <DoctorManagement
             onBack={() => setCurrentPage('dashboard')}
           />
         )
