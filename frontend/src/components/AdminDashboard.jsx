@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import './AdminDashboard.css'
 
 const API_URL = 'http://127.0.0.1:8000'
@@ -14,87 +14,96 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
   const [appointments, setAppointments] = useState([])
   const [dataLoading, setDataLoading] = useState(true)
   const [dataError, setDataError] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
 
   // Fetch dashboard data
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        const token = sessionStorage.getItem('access_token')
+  const fetchDashboardData = useCallback(async () => {
+    setDataError('')
 
-        if (!token) {
-          throw new Error(
-            'Authentication token not found. Please log in again.'
-          )
-        }
+    try {
+      const token = sessionStorage.getItem('access_token')
 
-        const headers = {
-          Authorization: `Bearer ${token}`,
-        }
+      if (!token) {
+        throw new Error(
+          'Authentication token not found. Please log in again.'
+        )
+      }
 
-        const [
-          patientsResponse,
-          doctorsResponse,
-          appointmentsResponse,
-        ] = await Promise.all([
-          fetch(`${API_URL}/patients/`, { headers }),
-          fetch(`${API_URL}/doctors/`, { headers }),
-          fetch(`${API_URL}/appointments/`, { headers }),
-        ])
+      const headers = {
+        Authorization: `Bearer ${token}`,
+      }
 
-        if (
-          !patientsResponse.ok ||
-          !doctorsResponse.ok ||
-          !appointmentsResponse.ok
-        ) {
-          throw new Error('Could not load dashboard data.')
-        }
+      const [
+        patientsResponse,
+        doctorsResponse,
+        appointmentsResponse,
+      ] = await Promise.all([
+        fetch(`${API_URL}/patients/`, { headers }),
+        fetch(`${API_URL}/doctors/`, { headers }),
+        fetch(`${API_URL}/appointments/`, { headers }),
+      ])
 
-        const [patients, doctors, appointmentData] = await Promise.all([
-          patientsResponse.json(),
-          doctorsResponse.json(),
-          appointmentsResponse.json(),
-        ])
+      if (
+        !patientsResponse.ok ||
+        !doctorsResponse.ok ||
+        !appointmentsResponse.ok
+      ) {
+        throw new Error('Could not load dashboard data.')
+      }
 
-        setStats({
-          patients: patients.length,
-          doctors: doctors.length,
-          appointments: appointmentData.length,
-        })
+      const [patients, doctors, appointmentData] = await Promise.all([
+        patientsResponse.json(),
+        doctorsResponse.json(),
+        appointmentsResponse.json(),
+      ])
 
-        // Match patient and doctor IDs with their names
-        const enrichedAppointments = appointmentData.map((appointment) => {
-          const patient = patients.find(
-            (item) => item.id === appointment.patient_id
-          )
+      setStats({
+        patients: patients.length,
+        doctors: doctors.length,
+        appointments: appointmentData.length,
+      })
 
-          const doctor = doctors.find(
-            (item) => item.id === appointment.doctor_id
-          )
-
-          return {
-            ...appointment,
-            patientName: patient?.full_name || 'Unknown Patient',
-            doctorName: doctor?.full_name || 'Unknown Doctor',
-          }
-        })
-
-        // Show newest appointments first
-        enrichedAppointments.sort(
-          (a, b) =>
-            new Date(b.appointment_date) -
-            new Date(a.appointment_date)
+      const enrichedAppointments = appointmentData.map((appointment) => {
+        const patient = patients.find(
+          (item) => item.id === appointment.patient_id
         )
 
-        setAppointments(enrichedAppointments)
-      } catch (error) {
-        setDataError(error.message)
-      } finally {
-        setDataLoading(false)
-      }
-    }
+        const doctor = doctors.find(
+          (item) => item.id === appointment.doctor_id
+        )
 
-    fetchDashboardData()
+        return {
+          ...appointment,
+          patientName: patient?.full_name || 'Unknown Patient',
+          doctorName: doctor?.full_name || 'Unknown Doctor',
+        }
+      })
+
+      enrichedAppointments.sort(
+        (a, b) =>
+          new Date(b.appointment_date) -
+          new Date(a.appointment_date)
+      )
+
+      setAppointments(enrichedAppointments.slice(0, 5))
+    } catch (error) {
+      setDataError(error.message)
+    } finally {
+      setDataLoading(false)
+      setRefreshing(false)
+    }
   }, [])
+
+  // Initial dashboard loading
+  useEffect(() => {
+    fetchDashboardData()
+  }, [fetchDashboardData])
+
+  // Refresh dashboard manually
+  const handleRefresh = () => {
+    setRefreshing(true)
+    fetchDashboardData()
+  }
 
   // Format appointment date
   const formatDate = (date) => {
@@ -283,6 +292,16 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
               <h2>Quick Actions</h2>
               <p>Frequently used hospital operations</p>
             </div>
+
+           <button
+              type="button"
+              className={`refresh-button ${refreshing ? 'is-refreshing' : ''}`}
+              onClick={handleRefresh}
+              disabled={refreshing}
+            >
+              <span className="refresh-icon">↻</span>
+              {refreshing ? 'Refreshing...' : 'Refresh Dashboard'}
+            </button>
           </div>
 
           <div className="quick-actions">
@@ -306,9 +325,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
               View Appointments
             </button>
 
-            <button
-              onClick={() => onNavigate('users')}
-            >
+            <button onClick={() => onNavigate('users')}>
               <span>♧</span>
               Manage Users
             </button>
@@ -323,7 +340,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
           <div className="section-heading">
             <div>
               <h2>Recent Appointments</h2>
-              <p>Latest hospital appointment activity</p>
+              <p>Latest five hospital appointment records</p>
             </div>
           </div>
 
@@ -336,7 +353,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
                   <th>Appointment ID</th>
                   <th>Patient</th>
                   <th>Doctor</th>
-                  <th>Date & Time</th>
+                  <th>Date &amp; Time</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -368,7 +385,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
                             appointment.status?.toLowerCase()
                           }`}
                         >
-                          {appointment.status}
+                          {appointment.status || 'Unknown'}
                         </span>
                       </td>
                     </tr>
