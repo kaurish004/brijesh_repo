@@ -112,8 +112,7 @@ class AppointmentUpdate(BaseModel):
         default=None,
         max_length=500
     )
-    status: str | None = None
-
+    status: Literal["Scheduled", "Cancelled", "Completed"] | None = None
 
 # ==========================================
 # CLINICAL RECORD SCHEMAS
