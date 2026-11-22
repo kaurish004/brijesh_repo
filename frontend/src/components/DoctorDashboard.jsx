@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from 'react'
 import './DoctorDashboard.css'
 
@@ -127,7 +126,7 @@ function DoctorDashboard({ user, onLogout, onOpenRecord }) {
         <section className="doctor-welcome">
           <div>
             <span className="doctor-eyebrow">CLINICAL WORKSPACE</span>
-            <h1>Welcome, Dr. {user.name}</h1>
+            <h1>Welcome, {user.name}</h1>
             <p>
               Review your clinical records and prepare structured
               clinical summaries for your patients.
