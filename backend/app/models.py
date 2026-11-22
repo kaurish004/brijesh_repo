@@ -349,6 +349,7 @@ class ClinicalSummary(Base):
         Integer,
         ForeignKey("clinical_records.id"),
         nullable=False,
+        unique=True,
         index=True
     )
 
