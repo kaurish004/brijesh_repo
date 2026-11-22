@@ -2,6 +2,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Depends, HTTPException, Query
 from typing import Literal
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 from datetime import datetime, timedelta, date, time
 from zoneinfo import ZoneInfo
 
@@ -36,14 +37,28 @@ app.include_router(auth.router)
 # India timezone for appointment validation
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
+def lock_appointment_booking(db):
+    """
+    Serialize appointment booking changes in PostgreSQL.
+
+    The lock is released automatically when the
+    transaction commits or rolls back.
+    """
+    if db.bind.dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": 872341009}
+        )
+
 
 def validate_appointment_datetime(appointment_date):
-    # Handle datetime values without timezone information
+    # Interpret timezone-naive appointment times as IST
     if appointment_date.tzinfo is None:
         appointment_date = appointment_date.replace(
             tzinfo=INDIA_TZ
         )
     else:
+        # Convert timezone-aware times to IST
         appointment_date = appointment_date.astimezone(
             INDIA_TZ
         )
@@ -57,6 +72,8 @@ def validate_appointment_datetime(appointment_date):
                 "cannot be in the past or present"
             )
         )
+
+    return appointment_date
 
 
 @app.get("/")
@@ -470,6 +487,9 @@ def create_appointment(
         require_roles("Admin", "Receptionist")
     )
 ):
+    # Serialize booking changes in PostgreSQL
+    lock_appointment_booking(db)
+
     patient = db.query(models.Patient).filter(
         models.Patient.id == appointment.patient_id
     ).first()
@@ -491,8 +511,8 @@ def create_appointment(
             detail="Doctor not found"
         )
 
-    # Validate that the appointment is in the future
-    validate_appointment_datetime(
+    # Validate and normalize appointment time to IST
+    normalized_date = validate_appointment_datetime(
         appointment.appointment_date
     )
 
@@ -501,9 +521,9 @@ def create_appointment(
     ).filter(
         models.Appointment.doctor_id == appointment.doctor_id,
         models.Appointment.appointment_date
-        > appointment.appointment_date - timedelta(minutes=30),
+        > normalized_date - timedelta(minutes=30),
         models.Appointment.appointment_date
-        < appointment.appointment_date + timedelta(minutes=30),
+        < normalized_date + timedelta(minutes=30),
         models.Appointment.status == "Scheduled"
     ).first()
 
@@ -520,7 +540,7 @@ def create_appointment(
     new_appointment = models.Appointment(
         patient_id=appointment.patient_id,
         doctor_id=appointment.doctor_id,
-        appointment_date=appointment.appointment_date,
+        appointment_date=normalized_date,
         reason=appointment.reason
     )
 
@@ -656,6 +676,11 @@ def update_appointment(
         require_roles("Admin", "Receptionist", "Doctor")
     )
 ):
+
+    # Serialize appointment updates in PostgreSQL
+    lock_appointment_booking(db)
+
+    # Read appointment after acquiring the advisory lock.
     appointment = db.query(
         models.Appointment
     ).filter(
@@ -721,11 +746,32 @@ def update_appointment(
     if (
         current_user.role == "Doctor"
         and "doctor_id" in update_data
-        and update_data["doctor_id"] != doctor.id
+        and update_data["doctor_id"] != appointment.doctor_id
     ):
         raise HTTPException(
             status_code=403,
             detail="Doctors cannot reassign appointments"
+        )
+
+    # Only Admin and Receptionist can cancel appointments
+    if (
+        current_user.role == "Doctor"
+        and update_data.get("status") == "Cancelled"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Doctors cannot cancel appointments"
+        )
+
+    # Doctors cannot change the patient assigned to an appointment
+    if (
+        current_user.role == "Doctor"
+        and "patient_id" in update_data
+        and update_data["patient_id"] != appointment.patient_id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Doctors cannot reassign appointment patients"
         )
 
     if "patient_id" in update_data:
@@ -757,6 +803,7 @@ def update_appointment(
     new_date = update_data.get(
         "appointment_date", appointment.appointment_date
     )
+
     if (
         "appointment_date" in update_data
         or (
@@ -764,7 +811,11 @@ def update_appointment(
             and update_data["status"] == "Scheduled"
         )
     ):
-        validate_appointment_datetime(new_date)
+        new_date = validate_appointment_datetime(new_date)
+
+        # Save normalized IST datetime when rescheduling
+        if "appointment_date" in update_data:
+            update_data["appointment_date"] = new_date
 
 
     if (
@@ -815,6 +866,10 @@ def delete_appointment(
         require_roles("Admin", "Receptionist")
     )
 ):
+
+    # Serialize appointment deletion with other booking changes
+    lock_appointment_booking(db)
+
     appointment = db.query(
         models.Appointment
     ).filter(
