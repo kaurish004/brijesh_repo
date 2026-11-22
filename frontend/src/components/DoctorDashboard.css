@@ -1,0 +1,283 @@
+
+.doctor-dashboard {
+  min-height: 100vh;
+  background: #f4f7fb;
+  color: #172033;
+}
+
+.doctor-dashboard-header {
+  min-height: 76px;
+  padding: 14px 5%;
+  background: #ffffff;
+  border-bottom: 1px solid #e6ebf2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.doctor-dashboard-brand,
+.doctor-header-user {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.doctor-brand-icon {
+  width: 43px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #1769e0;
+  color: white;
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.doctor-dashboard-brand h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.doctor-dashboard-brand p {
+  margin: 3px 0 0;
+  color: #7a8799;
+  font-size: 12px;
+}
+
+.doctor-user-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.doctor-user-info strong {
+  font-size: 14px;
+}
+
+.doctor-user-info span {
+  font-size: 12px;
+  color: #718096;
+}
+
+.doctor-logout {
+  border: 1px solid #dce3ed;
+  background: white;
+  color: #344054;
+  padding: 10px 17px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.doctor-logout:hover {
+  background: #f2f5fa;
+}
+
+.doctor-dashboard-content {
+  max-width: 1250px;
+  margin: auto;
+  padding: 38px 24px 60px;
+}
+
+.doctor-welcome {
+  margin-bottom: 28px;
+}
+
+.doctor-eyebrow {
+  color: #1769e0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.doctor-welcome h1 {
+  margin: 10px 0;
+  font-size: 30px;
+}
+
+.doctor-welcome p {
+  color: #68758a;
+  line-height: 1.6;
+}
+
+.doctor-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  margin-bottom: 38px;
+}
+
+.doctor-stat-card {
+  background: white;
+  border: 1px solid #e8edf4;
+  border-radius: 13px;
+  padding: 22px;
+}
+
+.doctor-stat-card span {
+  color: #758197;
+  font-size: 13px;
+}
+
+.doctor-stat-card strong {
+  display: block;
+  margin-top: 12px;
+  font-size: 30px;
+  color: #1769e0;
+}
+
+.doctor-records-section {
+  background: white;
+  border: 1px solid #e8edf4;
+  border-radius: 14px;
+  padding: 25px;
+}
+
+.doctor-section-heading h2 {
+  margin: 0 0 7px;
+  font-size: 21px;
+}
+
+.doctor-section-heading p {
+  margin: 0;
+  color: #758197;
+  font-size: 13px;
+}
+
+.doctor-search {
+  margin: 22px 0;
+}
+
+.doctor-search input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #dce3ed;
+  padding: 13px 15px;
+  border-radius: 9px;
+  font-size: 14px;
+  outline: none;
+}
+
+.doctor-search input:focus {
+  border-color: #1769e0;
+}
+
+.doctor-record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.doctor-record-card {
+  border: 1px solid #e7edf5;
+  border-radius: 12px;
+  padding: 19px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.doctor-record-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.doctor-patient-avatar {
+  width: 43px;
+  height: 43px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #eaf2ff;
+  color: #1769e0;
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.doctor-record-details h3 {
+  margin: 0 0 5px;
+  font-size: 16px;
+}
+
+.doctor-record-id,
+.doctor-record-date {
+  color: #8591a3;
+  font-size: 12px;
+}
+
+.doctor-record-details p {
+  margin: 9px 0;
+  color: #5e6b80;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.doctor-review-button {
+  flex-shrink: 0;
+  background: #1769e0;
+  border: none;
+  border-radius: 8px;
+  padding: 11px 16px;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.doctor-review-button:hover {
+  background: #1055bc;
+}
+
+.doctor-empty {
+  padding: 45px 15px;
+  text-align: center;
+  color: #778398;
+}
+
+.doctor-empty h3 {
+  color: #344054;
+}
+
+.doctor-error {
+  background: #fff0f0;
+  border: 1px solid #ffd0d0;
+  color: #b42318;
+  padding: 13px;
+  border-radius: 8px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 700px) {
+  .doctor-dashboard-header {
+    padding: 12px 4%;
+  }
+
+  .doctor-dashboard-content {
+    padding: 25px 14px;
+  }
+
+  .doctor-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .doctor-record-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .doctor-review-button {
+    width: 100%;
+  }
+
+  .doctor-user-info {
+    display: none;
+  }
+
+  .doctor-welcome h1 {
+    font-size: 24px;
+  }
+}
