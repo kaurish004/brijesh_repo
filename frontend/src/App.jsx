@@ -1,9 +1,13 @@
+
 import { useState } from 'react'
 import './App.css'
+
 import AdminDashboard from './components/AdminDashboard'
 import PatientManagement from './components/PatientManagement'
 import UserManagement from './components/UserManagement'
 import DoctorManagement from './components/DoctorManagement'
+import DoctorDashboard from './components/DoctorDashboard'
+import ClinicalSummary from './components/ClinicalSummary'
 
 const API_URL = 'http://127.0.0.1:8000'
 
@@ -13,6 +17,8 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [currentPage, setCurrentPage] = useState('dashboard')
+  const [selectedRecord, setSelectedRecord] = useState(null)
+  const [selectedPatient, setSelectedPatient] = useState(null)
 
   const [user, setUser] = useState(() => {
     const savedUser = sessionStorage.getItem('user')
@@ -56,6 +62,8 @@ function App() {
 
       setUser(profileData)
       setCurrentPage('dashboard')
+      setSelectedRecord(null)
+      setSelectedPatient(null)
     } catch (err) {
       setError(err.message || 'Something went wrong')
     } finally {
@@ -66,10 +74,19 @@ function App() {
   const handleLogout = () => {
     sessionStorage.removeItem('access_token')
     sessionStorage.removeItem('user')
+
     setUser(null)
     setPassword('')
     setError('')
     setCurrentPage('dashboard')
+    setSelectedRecord(null)
+    setSelectedPatient(null)
+  }
+
+  const openClinicalSummary = (record, patient) => {
+    setSelectedRecord(record)
+    setSelectedPatient(patient)
+    setCurrentPage('clinical-summary')
   }
 
   if (user) {
@@ -81,6 +98,7 @@ function App() {
           />
         )
       }
+
       if (currentPage === 'users') {
         return (
           <UserManagement
@@ -88,6 +106,7 @@ function App() {
           />
         )
       }
+
       if (currentPage === 'doctors') {
         return (
           <DoctorManagement
@@ -105,11 +124,33 @@ function App() {
       )
     }
 
+    if (user.role === 'Doctor') {
+      if (currentPage === 'clinical-summary' && selectedRecord) {
+        return (
+          <ClinicalSummary
+            record={selectedRecord}
+            patient={selectedPatient}
+            user={user}
+            onBack={() => setCurrentPage('dashboard')}
+          />
+        )
+      }
+
+      return (
+        <DoctorDashboard
+          user={user}
+          onLogout={handleLogout}
+          onOpenRecord={openClinicalSummary}
+        />
+      )
+    }
+
     return (
       <div className="login-page">
         <div className="login-card">
           <h2>Welcome, {user.name}</h2>
           <p>Your {user.role} dashboard is coming soon.</p>
+
           <button className="login-button" onClick={handleLogout}>
             Sign Out
           </button>
@@ -132,11 +173,13 @@ function App() {
 
           <div className="welcome-section">
             <span className="welcome-tag">SMART HEALTHCARE</span>
+
             <h1>
               Better Healthcare.
               <br />
               <span>Smarter Management.</span>
             </h1>
+
             <p>
               Manage patients, appointments, clinical records
               and hospital operations from one intelligent platform.
@@ -144,9 +187,17 @@ function App() {
           </div>
 
           <div className="feature-list">
-            <div className="feature"><span>✓</span> Smart Patient Management</div>
-            <div className="feature"><span>✓</span> Efficient OPD Scheduling</div>
-            <div className="feature"><span>✓</span> AI-Assisted Clinical Support</div>
+            <div className="feature">
+              <span>✓</span> Smart Patient Management
+            </div>
+
+            <div className="feature">
+              <span>✓</span> Efficient OPD Scheduling
+            </div>
+
+            <div className="feature">
+              <span>✓</span> AI-Assisted Clinical Support
+            </div>
           </div>
 
           <div className="left-footer">
@@ -170,6 +221,7 @@ function App() {
             <form onSubmit={handleLogin}>
               <div className="form-group">
                 <label htmlFor="email">Email Address</label>
+
                 <input
                   type="email"
                   id="email"
@@ -182,6 +234,7 @@ function App() {
 
               <div className="form-group">
                 <label htmlFor="password">Password</label>
+
                 <input
                   type="password"
                   id="password"
