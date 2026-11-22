@@ -8,7 +8,10 @@ from datetime import datetime, timedelta, date, time
 from zoneinfo import ZoneInfo
 from backend.app.database import get_db
 from backend.app import models, schemas
-from backend.app.routers import auth
+
+from backend.app.routers import auth, intake
+# from backend.app.routers import auth
+
 from backend.app.routers.auth import require_roles
 
 
@@ -35,6 +38,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(intake.router)
 
 # India timezone for appointment validation
 INDIA_TZ = ZoneInfo("Asia/Kolkata")

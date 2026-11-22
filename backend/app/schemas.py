@@ -1,3 +1,10 @@
+# Brijesh
+from pydantic import BaseModel, Field, ConfigDict
+from typing import Literal
+
+
+
+
 from datetime import datetime
 from typing import Literal
 
@@ -190,3 +197,70 @@ class UserResponse(BaseModel):
     created_at: datetime | None
 
     model_config = {"from_attributes": True}
+
+
+
+
+
+# Brijesh
+
+
+class IntakeSymptomCreate(BaseModel):
+    symptom_code: str = Field(min_length=1, max_length=80)
+    symptom_label: str = Field(min_length=1, max_length=150)
+
+    duration_value: int | None = Field(default=None, gt=0)
+
+    duration_unit: Literal[
+        "hours",
+        "days",
+        "weeks",
+        "months"
+    ] | None = None
+
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class PatientIntakeCreate(BaseModel):
+    patient_id: int
+    language: Literal["en", "hi", "pa"]
+
+    transcript: str = Field(min_length=1, max_length=10000)
+
+    transcript_confirmed: Literal[True]
+
+    additional_notes: str | None = Field(
+        default=None,
+        max_length=3000
+    )
+
+    symptoms: list[IntakeSymptomCreate] = Field(
+        min_length=1,
+        max_length=30
+    )
+
+
+class IntakeSymptomResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    symptom_code: str
+    symptom_label: str
+    duration_value: int | None
+    duration_unit: str | None
+    notes: str | None
+
+
+class PatientIntakeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    patient_id: int
+    appointment_id: int
+    created_by_user_id: int
+    language: str
+    transcript: str
+    transcript_confirmed: bool
+    additional_notes: str | None
+    created_at: datetime
+    symptoms: list[IntakeSymptomResponse]

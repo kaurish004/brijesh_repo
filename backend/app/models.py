@@ -1,11 +1,23 @@
+
+from datetime import datetime, timezone
+
 from sqlalchemy import (
-    Column, Integer, String, DateTime, ForeignKey, Boolean, CheckConstraint
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
 )
+from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
 from backend.app.database import Base
 
 
+# Patient database model
 class Patient(Base):
     __tablename__ = "patients"
 
@@ -175,7 +187,12 @@ class User(Base):
 
     name = Column(String(150), nullable=False)
 
-    email = Column(String(255), unique=True, nullable=False, index=True)
+    email = Column(
+        String(255),
+        unique=True,
+        nullable=False,
+        index=True
+    )
 
     password_hash = Column(String(255), nullable=False)
 
@@ -186,4 +203,86 @@ class User(Base):
     created_at = Column(
         DateTime(timezone=True),
         server_default=func.now()
+    )
+
+
+# Multilingual Patient Intake database model
+class PatientIntake(Base):
+    __tablename__ = "patient_intakes"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    patient_id = Column(
+        Integer,
+        ForeignKey("patients.id"),
+        nullable=False,
+        index=True
+    )
+
+    appointment_id = Column(
+        Integer,
+        ForeignKey("appointments.id"),
+        nullable=False,
+        unique=True,
+        index=True
+    )
+
+    created_by_user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False
+    )
+
+    language = Column(String(10), nullable=False)
+
+    transcript = Column(Text, nullable=False)
+
+    transcript_confirmed = Column(
+        Boolean,
+        nullable=False,
+        default=False
+    )
+
+    additional_notes = Column(Text, nullable=True)
+
+    # Use timezone-aware UTC datetime instead of deprecated utcnow().
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False
+    )
+
+    symptoms = relationship(
+        "IntakeSymptom",
+        back_populates="intake",
+        cascade="all, delete-orphan"
+    )
+
+
+# Symptoms associated with patient intake
+class IntakeSymptom(Base):
+    __tablename__ = "intake_symptoms"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    intake_id = Column(
+        Integer,
+        ForeignKey("patient_intakes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    symptom_code = Column(String(80), nullable=False)
+
+    symptom_label = Column(String(150), nullable=False)
+
+    duration_value = Column(Integer, nullable=True)
+
+    duration_unit = Column(String(20), nullable=True)
+
+    notes = Column(Text, nullable=True)
+
+    intake = relationship(
+        "PatientIntake",
+        back_populates="symptoms"
     )
