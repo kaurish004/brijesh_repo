@@ -459,6 +459,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
                         rows={5}
                         maxLength={5000}
                         placeholder={`Enter ${section.label.toLowerCase()}...`}
+                        disabled={saving}
                       />
                     ) : (
                       <div className="summary-soap-text">
