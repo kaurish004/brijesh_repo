@@ -1,7 +1,11 @@
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Query
+from typing import Literal
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import text
+from datetime import datetime, timedelta, date, time
+from zoneinfo import ZoneInfo
 from backend.app.database import get_db
 from backend.app import models, schemas
 from backend.app.routers import auth
@@ -31,6 +35,47 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+
+# India timezone for appointment validation
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
+
+def lock_appointment_booking(db):
+    """
+    Serialize appointment booking changes in PostgreSQL.
+
+    The lock is released automatically when the
+    transaction commits or rolls back.
+    """
+    if db.bind.dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": 872341009}
+        )
+
+
+def validate_appointment_datetime(appointment_date):
+    # Interpret timezone-naive appointment times as IST
+    if appointment_date.tzinfo is None:
+        appointment_date = appointment_date.replace(
+            tzinfo=INDIA_TZ
+        )
+    else:
+        # Convert timezone-aware times to IST
+        appointment_date = appointment_date.astimezone(
+            INDIA_TZ
+        )
+
+    # Reject past or current appointment times
+    if appointment_date <= datetime.now(INDIA_TZ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Appointment date and time "
+                "cannot be in the past or present"
+            )
+        )
+
+    return appointment_date
 
 
 @app.get("/")
@@ -475,6 +520,9 @@ def create_appointment(
         require_roles("Admin", "Receptionist")
     )
 ):
+    # Serialize booking changes in PostgreSQL
+    lock_appointment_booking(db)
+
     patient = db.query(models.Patient).filter(
         models.Patient.id == appointment.patient_id
     ).first()
@@ -485,6 +533,7 @@ def create_appointment(
             detail="Patient not found"
         )
 
+    # Check whether the selected doctor exists
     doctor = db.query(models.Doctor).filter(
         models.Doctor.id == appointment.doctor_id
     ).first()
@@ -495,12 +544,19 @@ def create_appointment(
             detail="Doctor not found"
         )
 
+    # Validate and normalize appointment time to IST
+    normalized_date = validate_appointment_datetime(
+        appointment.appointment_date
+    )
+
     existing_appointment = db.query(
         models.Appointment
     ).filter(
         models.Appointment.doctor_id == appointment.doctor_id,
         models.Appointment.appointment_date
-        == appointment.appointment_date,
+        > normalized_date - timedelta(minutes=30),
+        models.Appointment.appointment_date
+        < normalized_date + timedelta(minutes=30),
         models.Appointment.status == "Scheduled"
     ).first()
 
@@ -509,14 +565,15 @@ def create_appointment(
             status_code=409,
             detail=(
                 "Doctor already has an appointment "
-                "at this time"
+                "within this time slot"
             )
         )
+
 
     new_appointment = models.Appointment(
         patient_id=appointment.patient_id,
         doctor_id=appointment.doctor_id,
-        appointment_date=appointment.appointment_date,
+        appointment_date=normalized_date,
         reason=appointment.reason
     )
 
@@ -533,6 +590,10 @@ def create_appointment(
     response_model=list[schemas.AppointmentResponse]
 )
 def get_appointments(
+    appointment_date: date | None = None,
+    doctor_id: int | None = Query(default=None, gt=0),
+    patient_id: int | None = Query(default=None, gt=0),
+    status: Literal["Scheduled", "Cancelled", "Completed"] | None = None,
     db: Session = Depends(get_db),
     current_user=Depends(
         require_roles("Admin", "Receptionist", "Doctor")
@@ -553,6 +614,39 @@ def get_appointments(
 
         query = query.filter(
             models.Appointment.doctor_id == doctor.id
+        )
+
+    # Filter appointments by doctor
+    if doctor_id is not None:
+        query = query.filter(
+            models.Appointment.doctor_id == doctor_id
+        )
+
+    # Filter appointments by patient
+    if patient_id is not None:
+        query = query.filter(
+            models.Appointment.patient_id == patient_id
+        )
+
+    # Filter appointments by status
+    if status is not None:
+        query = query.filter(
+            models.Appointment.status == status
+        )
+
+    # Filter appointments by date (Indian timezone)
+    if appointment_date is not None:
+        start_date = datetime.combine(
+            appointment_date,
+            time.min,
+            tzinfo=INDIA_TZ
+        )
+
+        end_date = start_date + timedelta(days=1)
+
+        query = query.filter(
+            models.Appointment.appointment_date >= start_date,
+            models.Appointment.appointment_date < end_date
         )
 
     return query.all()
@@ -615,6 +709,11 @@ def update_appointment(
         require_roles("Admin", "Receptionist", "Doctor")
     )
 ):
+
+    # Serialize appointment updates in PostgreSQL
+    lock_appointment_booking(db)
+
+    # Read appointment after acquiring the advisory lock.
     appointment = db.query(
         models.Appointment
     ).filter(
@@ -649,15 +748,63 @@ def update_appointment(
         exclude_unset=True
     )
 
+
+    # Prevent modifications to finalized appointments
+    if appointment.status in ("Completed", "Cancelled"):
+        if update_data:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Cannot modify a {appointment.status} "
+                    "appointment"
+                )
+            )
+
+    # Reject explicit null values for required appointment fields
+    required_fields = (
+        "patient_id",
+        "doctor_id",
+        "appointment_date",
+        "status"
+    )
+
+    for field in required_fields:
+        if field in update_data and update_data[field] is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field} cannot be null"
+            )
+
     # Doctors cannot reassign appointments to another doctor
     if (
         current_user.role == "Doctor"
         and "doctor_id" in update_data
-        and update_data["doctor_id"] != doctor.id
+        and update_data["doctor_id"] != appointment.doctor_id
     ):
         raise HTTPException(
             status_code=403,
             detail="Doctors cannot reassign appointments"
+        )
+
+    # Only Admin and Receptionist can cancel appointments
+    if (
+        current_user.role == "Doctor"
+        and update_data.get("status") == "Cancelled"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Doctors cannot cancel appointments"
+        )
+
+    # Doctors cannot change the patient assigned to an appointment
+    if (
+        current_user.role == "Doctor"
+        and "patient_id" in update_data
+        and update_data["patient_id"] != appointment.patient_id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Doctors cannot reassign appointment patients"
         )
 
     if "patient_id" in update_data:
@@ -691,14 +838,35 @@ def update_appointment(
     )
 
     if (
+        "appointment_date" in update_data
+        or (
+            "status" in update_data
+            and update_data["status"] == "Scheduled"
+        )
+    ):
+        new_date = validate_appointment_datetime(new_date)
+
+        # Save normalized IST datetime when rescheduling
+        if "appointment_date" in update_data:
+            update_data["appointment_date"] = new_date
+
+
+    if (
         "doctor_id" in update_data
         or "appointment_date" in update_data
+        or (
+            "status" in update_data
+            and update_data["status"] == "Scheduled"
+        )
     ):
         conflict = db.query(
             models.Appointment
         ).filter(
             models.Appointment.doctor_id == new_doctor_id,
-            models.Appointment.appointment_date == new_date,
+            models.Appointment.appointment_date
+            > new_date - timedelta(minutes=30),
+            models.Appointment.appointment_date
+            < new_date + timedelta(minutes=30),
             models.Appointment.status == "Scheduled",
             models.Appointment.id != appointment_id
         ).first()
@@ -708,9 +876,10 @@ def update_appointment(
                 status_code=409,
                 detail=(
                     "Doctor already has an appointment "
-                    "at this time"
+                    "within this time slot"
                 )
             )
+
 
     for key, value in update_data.items():
         setattr(appointment, key, value)
@@ -730,6 +899,10 @@ def delete_appointment(
         require_roles("Admin", "Receptionist")
     )
 ):
+
+    # Serialize appointment deletion with other booking changes
+    lock_appointment_booking(db)
+
     appointment = db.query(
         models.Appointment
     ).filter(
@@ -740,6 +913,16 @@ def delete_appointment(
         raise HTTPException(
             status_code=404,
             detail="Appointment not found"
+        )
+
+    # Prevent deletion of finalized appointments
+    if appointment.status in ("Completed", "Cancelled"):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Cannot delete a {appointment.status} "
+                "appointment"
+            )
         )
 
     db.delete(appointment)
