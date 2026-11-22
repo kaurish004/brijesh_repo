@@ -190,3 +190,64 @@ class UserResponse(BaseModel):
     created_at: datetime | None
 
     model_config = {"from_attributes": True}
+
+
+# ==========================================
+# AI CLINICAL SUMMARY SCHEMAS
+# ==========================================
+
+class ClinicalSummaryGenerate(BaseModel):
+    clinical_record_id: int = Field(gt=0)
+
+
+class ClinicalSummaryUpdate(BaseModel):
+    subjective: str | None = Field(default=None, max_length=5000)
+    objective: str | None = Field(default=None, max_length=5000)
+    assessment: str | None = Field(default=None, max_length=5000)
+    plan: str | None = Field(default=None, max_length=5000)
+
+
+class ClinicalSummaryResponse(BaseModel):
+    id: int
+    patient_id: int
+    clinical_record_id: int
+    doctor_id: int
+
+    subjective: str | None
+    objective: str | None
+    assessment: str | None
+    plan: str | None
+
+    generated_by_model: str | None
+    generation_status: str
+    status: Literal["Draft", "Approved"]
+
+    approved_by_doctor_id: int | None
+    approved_at: datetime | None
+
+    created_at: datetime | None
+    updated_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
+class SummaryAnnotationCreate(BaseModel):
+    section: Literal[
+        "subjective",
+        "objective",
+        "assessment",
+        "plan"
+    ]
+
+    comment: str = Field(min_length=1, max_length=3000)
+
+
+class SummaryAnnotationResponse(BaseModel):
+    id: int
+    summary_id: int
+    doctor_id: int
+    section: str
+    comment: str
+    created_at: datetime | None
+
+    model_config = {"from_attributes": True}
