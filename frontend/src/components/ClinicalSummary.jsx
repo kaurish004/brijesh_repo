@@ -93,18 +93,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
             plan: existingSummary.plan || '',
           })
 
-          const annotationResponse = await fetch(
-            `${SUMMARY_URL}/${existingSummary.id}/annotations`,
-            { headers: authHeaders }
-          )
-
-          const annotationData = await readResponse(annotationResponse)
-
-          if (!cancelled) {
-            setAnnotations(
-              Array.isArray(annotationData) ? annotationData : []
-            )
-          }
+          await loadAnnotations(existingSummary.id)
         } else {
           setForm({
             subjective: '',
@@ -135,7 +124,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
     return () => {
       cancelled = true
     }
-  }, [record.id, record.patient_id, authHeaders])
+  }, [record.id, record.patient_id, authHeaders, loadAnnotations])
 
   const handleGenerate = async () => {
     setGenerating(true)
@@ -265,7 +254,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
   }
 
   const handleApprove = async () => {
-    if (!summary) return
+    if (!summary || saving) return
 
     const confirmed = window.confirm(
       'Are you sure you want to approve this clinical summary? An approved summary cannot be edited.'
@@ -290,6 +279,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
 
       setSummary(data)
       setEditing(false)
+      setShowAnnotationForm(false)
 
       setSuccess('Clinical summary approved successfully.')
     } catch (err) {
@@ -454,6 +444,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
                             setAnnotationSection(section.key)
                             setShowAnnotationForm(true)
                           }}
+                          disabled={saving}
                         >
                           + Add Annotation
                         </button>
@@ -537,6 +528,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
                       <button
                         className="summary-secondary-button"
                         onClick={() => setEditing(true)}
+                        disabled={saving}
                       >
                         Edit Draft
                       </button>
@@ -569,6 +561,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
                     onChange={(e) =>
                       setAnnotationSection(e.target.value)
                     }
+                    disabled={saving}
                   >
                     {sections.map((section) => (
                       <option key={section.key} value={section.key}>
@@ -591,6 +584,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
                     maxLength={3000}
                     placeholder="Write your clinical annotation..."
                     required
+                    disabled={saving}
                   />
 
                   <div className="summary-actions">
@@ -598,6 +592,7 @@ function ClinicalSummary({ record, patient, user, onBack }) {
                       type="button"
                       className="summary-secondary-button"
                       onClick={() => setShowAnnotationForm(false)}
+                      disabled={saving}
                     >
                       Cancel
                     </button>
