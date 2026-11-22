@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from backend.app import models, schemas
 from backend.app.database import get_db
@@ -117,7 +118,10 @@ def generate_clinical_summary(
     if clinical_record.doctor_id != doctor.id:
         raise HTTPException(
             status_code=403,
-            detail="You can only generate summaries for your own clinical records.",
+            detail=(
+                "You can only generate summaries "
+                "for your own clinical records."
+            ),
         )
 
     existing_summary = (
@@ -132,7 +136,10 @@ def generate_clinical_summary(
     if existing_summary:
         raise HTTPException(
             status_code=409,
-            detail="A clinical summary already exists for this clinical record.",
+            detail=(
+                "A clinical summary already exists "
+                "for this clinical record."
+            ),
         )
 
     # Fetch vitals linked to this clinical record.
@@ -182,7 +189,8 @@ def generate_clinical_summary(
                 f"SpO2 {format_value(vital.spo2)}%; "
                 f"Weight {format_value(vital.weight)}; "
                 f"Height {format_value(vital.height)}; "
-                f"Respiratory rate {format_value(vital.respiratory_rate)}."
+                f"Respiratory rate "
+                f"{format_value(vital.respiratory_rate)}."
             )
 
     if lab_results:
@@ -199,7 +207,8 @@ def generate_clinical_summary(
                 f"Lab: {result.test_name} = "
                 f"{format_value(result.result_value)} "
                 f"{format_value(result.unit)}; "
-                f"Reference range: {format_value(result.reference_range)}; "
+                f"Reference range: "
+                f"{format_value(result.reference_range)}; "
                 f"Status: {abnormal_status}; "
                 f"Tested at: {format_value(result.tested_at)}."
             )
@@ -207,7 +216,10 @@ def generate_clinical_summary(
     objective = (
         "\n".join(objective_parts)
         if objective_parts
-        else "No vitals or laboratory results are linked to this clinical record."
+        else (
+            "No vitals or laboratory results are linked "
+            "to this clinical record."
+        )
     )
 
     # ASSESSMENT: Use the diagnosis already entered by the doctor.
@@ -236,8 +248,41 @@ def generate_clinical_summary(
     )
 
     db.add(summary)
-    db.commit()
-    db.refresh(summary)
+
+    try:
+        db.commit()
+        db.refresh(summary)
+
+    except IntegrityError as exc:
+        db.rollback()
+
+        constraint_name = getattr(
+            getattr(exc.orig, "diag", None),
+            "constraint_name",
+            None,
+        )
+
+        error_message = str(exc.orig)
+
+        is_duplicate_summary = (
+            constraint_name
+            == "ix_clinical_summaries_clinical_record_id"
+            or (
+                "UNIQUE constraint failed: "
+                "clinical_summaries.clinical_record_id"
+            ) in error_message
+        )
+
+        if is_duplicate_summary:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "A clinical summary already exists "
+                    "for this clinical record."
+                ),
+            )
+
+        raise
 
     return summary
 

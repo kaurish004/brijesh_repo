@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -14,6 +15,7 @@ from backend.app.models import (
     Doctor,
     Appointment,
     ClinicalRecord,
+    ClinicalSummary,
 )
 from backend.app.routers.auth import get_current_user
 from backend.app.main import app
@@ -183,9 +185,7 @@ def generate_summary(context, record):
     )
 
 
-# --------------------------------------------------
 # TEST 1: Doctor can generate own clinical summary
-# --------------------------------------------------
 
 def test_doctor_can_generate_summary(test_context):
     context = test_context
@@ -210,9 +210,7 @@ def test_doctor_can_generate_summary(test_context):
     assert data["generated_by_model"] == "source-assembly-v1"
 
 
-# --------------------------------------------------
 # TEST 2: Doctor cannot generate another doctor's summary
-# --------------------------------------------------
 
 def test_doctor_cannot_generate_other_doctors_record(test_context):
     context = test_context
@@ -228,9 +226,7 @@ def test_doctor_cannot_generate_other_doctors_record(test_context):
     assert response.status_code == 403
 
 
-# --------------------------------------------------
 # TEST 3: Duplicate summary generation is prevented
-# --------------------------------------------------
 
 def test_duplicate_summary_generation_is_rejected(test_context):
     context = test_context
@@ -246,9 +242,7 @@ def test_duplicate_summary_generation_is_rejected(test_context):
     assert second.status_code == 409
 
 
-# --------------------------------------------------
 # TEST 4: Doctor can edit own draft
-# --------------------------------------------------
 
 def test_doctor_can_edit_own_draft(test_context):
     context = test_context
@@ -272,9 +266,7 @@ def test_doctor_can_edit_own_draft(test_context):
     assert response.json()["plan"] == "Rest, hydration and follow-up."
 
 
-# --------------------------------------------------
 # TEST 5: Doctor can add annotation
-# --------------------------------------------------
 
 def test_doctor_can_add_annotation(test_context):
     context = test_context
@@ -302,9 +294,7 @@ def test_doctor_can_add_annotation(test_context):
     assert data["section"] == "assessment"
 
 
-# --------------------------------------------------
 # TEST 6: Doctor can approve own draft
-# --------------------------------------------------
 
 def test_doctor_can_approve_own_summary(test_context):
     context = test_context
@@ -328,9 +318,7 @@ def test_doctor_can_approve_own_summary(test_context):
     assert data["approved_at"] is not None
 
 
-# --------------------------------------------------
 # TEST 7: Approved summary cannot be edited
-# --------------------------------------------------
 
 def test_approved_summary_cannot_be_edited(test_context):
     context = test_context
@@ -355,9 +343,7 @@ def test_approved_summary_cannot_be_edited(test_context):
     assert response.status_code == 400
 
 
-# --------------------------------------------------
 # TEST 8: Admin can view but cannot approve
-# --------------------------------------------------
 
 def test_admin_can_view_but_cannot_approve(test_context):
     context = test_context
@@ -383,9 +369,7 @@ def test_admin_can_view_but_cannot_approve(test_context):
     assert approve_response.status_code == 403
 
 
-# --------------------------------------------------
 # TEST 9: Doctor cannot access another doctor's summary
-# --------------------------------------------------
 
 def test_doctor_cannot_access_other_doctors_summary(test_context):
     context = test_context
@@ -411,9 +395,7 @@ def test_doctor_cannot_access_other_doctors_summary(test_context):
     assert response.status_code == 404
 
 
-# --------------------------------------------------
 # TEST 10: Receptionist cannot access summaries
-# --------------------------------------------------
 
 def test_receptionist_cannot_access_summaries(test_context):
     context = test_context
@@ -424,3 +406,34 @@ def test_receptionist_cannot_access_summaries(test_context):
     )
 
     assert response.status_code == 403
+
+
+# TEST 11: Database prevents duplicate clinical summaries
+
+def test_database_rejects_duplicate_clinical_summary(test_context):
+    context = test_context
+    context["current_user"]["user"] = context["doctor_user"]
+
+    record = create_clinical_record(context)
+
+    first = generate_summary(context, record)
+    assert first.status_code == 200, first.text
+
+    duplicate = ClinicalSummary(
+        patient_id=context["patient"].id,
+        clinical_record_id=record.id,
+        doctor_id=context["doctor"].id,
+        subjective="Duplicate subjective",
+        objective="Duplicate objective",
+        assessment="Duplicate assessment",
+        plan="Duplicate plan",
+        status="Draft",
+    )
+
+    db = context["db"]
+    db.add(duplicate)
+
+    with pytest.raises(IntegrityError):
+        db.commit()
+
+    db.rollback()
