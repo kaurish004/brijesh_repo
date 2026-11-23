@@ -1,0 +1,261 @@
+.intake-page {
+  min-height: 100vh;
+  background: #f1f5f9;
+  padding: 30px;
+  font-family: Arial, sans-serif;
+  color: #17313c;
+}
+
+.intake-header {
+  max-width: 1100px;
+  margin: 0 auto 25px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.intake-header h1 {
+  font-size: 28px;
+  margin-bottom: 8px;
+}
+
+.intake-header p {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.intake-header-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.intake-header-actions button {
+  border: 1px solid #cbd5e1;
+  background: white;
+  padding: 10px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.intake-content {
+  max-width: 1100px;
+  margin: auto;
+}
+
+.intake-card {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 25px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 15px rgba(15, 23, 42, 0.04);
+}
+
+.intake-card h2 {
+  font-size: 19px;
+  margin-bottom: 20px;
+}
+
+.intake-card h3 {
+  font-size: 15px;
+  margin: 15px 0 10px;
+}
+
+.intake-card label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 15px 0 8px;
+}
+
+.intake-card input:not([type="checkbox"]),
+.intake-card select,
+.intake-card textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  background: white;
+}
+
+.intake-card textarea {
+  resize: vertical;
+}
+
+.intake-card input:focus,
+.intake-card select:focus,
+.intake-card textarea:focus {
+  outline: 2px solid rgba(8, 126, 139, 0.15);
+  border-color: #087e8b;
+}
+
+.appointment-info {
+  margin-top: 18px;
+  padding: 15px;
+  background: #f8fafc;
+  border-radius: 8px;
+  line-height: 1.9;
+  font-size: 14px;
+}
+
+.recording-actions {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin: 20px 0;
+  flex-wrap: wrap;
+}
+
+.recording-actions button,
+.save-intake-button {
+  background: #087e8b;
+  color: white;
+  border: none;
+  padding: 12px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.recording-actions .stop-recording {
+  background: #dc2626;
+}
+
+.recording-actions button:disabled,
+.save-intake-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.field-hint {
+  color: #64748b;
+  font-size: 12px;
+  margin-top: 9px;
+  line-height: 1.6;
+}
+
+.symptom-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.symptom-option {
+  min-height: 95px;
+  padding: 12px;
+  border: 1px solid #dbe4e9;
+  border-radius: 10px;
+  background: white;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-size: 13px;
+  transition: 0.2s;
+}
+
+.symptom-option span {
+  font-size: 25px;
+}
+
+.symptom-option:hover {
+  border-color: #087e8b;
+}
+
+.symptom-option.selected {
+  border: 2px solid #087e8b;
+  background: #eaf7f7;
+  color: #065e6b;
+  font-weight: bold;
+}
+
+.symptom-detail {
+  border-top: 1px solid #e2e8f0;
+  padding: 15px 0;
+  margin-top: 15px;
+}
+
+.symptom-detail-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+}
+
+.confirmation-label {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+  margin: 25px 0 !important;
+}
+
+.confirmation-label input {
+  margin-top: 3px;
+}
+
+.save-intake-button {
+  width: 100%;
+  padding: 15px;
+}
+
+.intake-error,
+.intake-success {
+  padding: 14px;
+  border-radius: 8px;
+  margin-bottom: 18px;
+  font-size: 14px;
+}
+
+.intake-error {
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.intake-success {
+  color: #166534;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
+.existing-transcript {
+  padding: 14px;
+  background: #f8fafc;
+  border-radius: 8px;
+  line-height: 1.7;
+  margin: 10px 0;
+}
+
+.intake-card ul {
+  padding-left: 22px;
+  line-height: 1.9;
+}
+
+@media (max-width: 768px) {
+  .intake-page {
+    padding: 15px;
+  }
+
+  .intake-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .symptom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .symptom-detail-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .intake-card {
+    padding: 18px;
+  }
+}

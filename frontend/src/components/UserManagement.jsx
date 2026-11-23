@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './UserManagement.css'
 
 const API_URL = 'http://127.0.0.1:8000'
@@ -21,16 +21,26 @@ function UserManagement({ onBack }) {
   })
 
   const token = sessionStorage.getItem('access_token')
+  const isMountedRef = useRef(true)
 
-  const fetchUsers = async () => {
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
+
+  const authHeaders = useMemo(
+    () => ({
+      Authorization: `Bearer ${token}`,
+    }),
+    [token]
+  )
+
+  const fetchUsers = useCallback(async () => {
     try {
-      setLoading(true)
-      setError('')
-
       const response = await fetch(`${API_URL}/auth/users`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: authHeaders,
       })
 
       const data = await response.json()
@@ -39,17 +49,32 @@ function UserManagement({ onBack }) {
         throw new Error(data.detail || 'Unable to load users.')
       }
 
+      if (!isMountedRef.current) return
+      setError('')
       setUsers(data)
     } catch (err) {
-      setError(err.message)
+      if (isMountedRef.current) {
+        setError(err.message)
+      }
     } finally {
-      setLoading(false)
+      if (isMountedRef.current) {
+        setLoading(false)
+      }
     }
-  }
+  }, [authHeaders])
 
   useEffect(() => {
-    fetchUsers()
-  }, [])
+    let ignore = false
+    async function load() {
+      if (!ignore) {
+        await fetchUsers()
+      }
+    }
+    load()
+    return () => {
+      ignore = true
+    }
+  }, [fetchUsers])
 
   const handleChange = (e) => {
     setFormData({
@@ -68,8 +93,8 @@ function UserManagement({ onBack }) {
       const response = await fetch(`${API_URL}/auth/users`, {
         method: 'POST',
         headers: {
+          ...authHeaders,
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(formData),
       })
@@ -80,6 +105,7 @@ function UserManagement({ onBack }) {
         throw new Error(data.detail || 'Unable to create user.')
       }
 
+      if (!isMountedRef.current) return
       setSuccess('User account created successfully!')
       setFormData({
         name: '',
@@ -91,9 +117,13 @@ function UserManagement({ onBack }) {
 
       await fetchUsers()
     } catch (err) {
-      setError(err.message)
+      if (isMountedRef.current) {
+        setError(err.message)
+      }
     } finally {
-      setSaving(false)
+      if (isMountedRef.current) {
+        setSaving(false)
+      }
     }
   }
 

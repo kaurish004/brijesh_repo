@@ -4,6 +4,7 @@ import AdminDashboard from './components/AdminDashboard'
 import PatientManagement from './components/PatientManagement'
 import UserManagement from './components/UserManagement'
 import DoctorManagement from './components/DoctorManagement'
+import MultilingualIntake from './components/MultilingualIntake'
 
 const API_URL = 'http://127.0.0.1:8000'
 
@@ -95,12 +96,39 @@ function App() {
           />
         )
       }
+      if (currentPage === 'intake') {
+        return (
+          <MultilingualIntake
+            user={user}
+            onBack={() => setCurrentPage('dashboard')}
+            onLogout={handleLogout}
+          />
+        )
+      }
 
       return (
         <AdminDashboard
           user={user}
           onLogout={handleLogout}
           onNavigate={setCurrentPage}
+        />
+      )
+    }
+
+    if (user.role === 'Receptionist') {
+      return (
+        <MultilingualIntake
+          user={user}
+          onLogout={handleLogout}
+        />
+      )
+    }
+
+    if (user.role === 'Doctor') {
+      return (
+        <MultilingualIntake
+          user={user}
+          onLogout={handleLogout}
         />
       )
     }

@@ -402,3 +402,125 @@ def test_intake_not_found(intake_context):
     )
 
     assert response.status_code == 404
+
+
+def test_transcribe_unsupported_language(intake_context):
+    files = {"audio": ("test.wav", b"fake audio content", "audio/wav")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "fr"},
+        files=files,
+    )
+    assert response.status_code == 422
+    assert "Supported languages are en, hi and pa" in response.json()["detail"]
+
+
+def test_transcribe_unsupported_audio_format(intake_context):
+    files = {"audio": ("test.txt", b"plain text", "text/plain")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "en"},
+        files=files,
+    )
+    assert response.status_code == 415
+    assert "Unsupported audio format" in response.json()["detail"]
+
+
+def test_transcribe_empty_audio_file(intake_context):
+    files = {"audio": ("test.wav", b"", "audio/wav")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "en"},
+        files=files,
+    )
+    assert response.status_code == 400
+    assert "The uploaded audio file is empty" in response.json()["detail"]
+
+
+def test_transcribe_doctor_forbidden(intake_context):
+    intake_context["current_user"]["user"] = intake_context["doctor_user"]
+    files = {"audio": ("test.wav", b"dummy audio", "audio/wav")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "en"},
+        files=files,
+    )
+    assert response.status_code == 403
+
+
+def test_transcribe_success_mocked(intake_context, monkeypatch):
+    from backend.app.routers import intake
+
+    def fake_transcription(audio_path, language):
+        return {
+            "transcript": "Patient reports fever and severe cough",
+            "detected_language": language,
+            "language_probability": 0.985,
+        }
+
+    monkeypatch.setattr(
+        intake,
+        "run_whisper_transcription",
+        fake_transcription,
+    )
+
+    files = {"audio": ("test.wav", b"dummy wav content", "audio/wav")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "hi"},
+        files=files,
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["transcript"] == "Patient reports fever and severe cough"
+    assert data["detected_language"] == "hi"
+    assert data["requires_review"] is True
+    assert data["saved"] is False
+
+
+def test_transcribe_no_speech_mocked(intake_context, monkeypatch):
+    from backend.app.routers import intake
+
+    def fake_transcription(audio_path, language):
+        return {
+            "transcript": "",
+            "detected_language": language,
+            "language_probability": 0.9,
+        }
+
+    monkeypatch.setattr(
+        intake,
+        "run_whisper_transcription",
+        fake_transcription,
+    )
+
+    files = {"audio": ("test.wav", b"dummy silent audio", "audio/wav")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "en"},
+        files=files,
+    )
+    assert response.status_code == 422
+    assert "No speech could be recognized" in response.json()["detail"]
+
+
+def test_transcribe_whisper_failure_mocked(intake_context, monkeypatch):
+    from backend.app.routers import intake
+
+    def fake_failing_transcription(audio_path, language):
+        raise RuntimeError("Model execution error")
+
+    monkeypatch.setattr(
+        intake,
+        "run_whisper_transcription",
+        fake_failing_transcription,
+    )
+
+    files = {"audio": ("test.wav", b"dummy audio", "audio/wav")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "en"},
+        files=files,
+    )
+    assert response.status_code == 503
+    assert "Speech recognition is unavailable" in response.json()["detail"]

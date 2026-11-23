@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './PatientManagement.css'
 
 const API_URL = 'http://127.0.0.1:8000'
@@ -21,16 +21,26 @@ function PatientManagement({ onBack }) {
 
   const token = sessionStorage.getItem('access_token')
   const user = JSON.parse(sessionStorage.getItem('user') || '{}')
+  const isMountedRef = useRef(true)
 
-  const fetchPatients = async () => {
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
+
+  const authHeaders = useMemo(
+    () => ({
+      Authorization: `Bearer ${token}`,
+    }),
+    [token]
+  )
+
+  const fetchPatients = useCallback(async () => {
     try {
-      setLoading(true)
-      setError('')
-
       const response = await fetch(`${API_URL}/patients/`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: authHeaders,
       })
 
       if (!response.ok) {
@@ -38,17 +48,33 @@ function PatientManagement({ onBack }) {
       }
 
       const data = await response.json()
+
+      if (!isMountedRef.current) return
+      setError('')
       setPatients(data)
     } catch (err) {
-      setError(err.message)
+      if (isMountedRef.current) {
+        setError(err.message)
+      }
     } finally {
-      setLoading(false)
+      if (isMountedRef.current) {
+        setLoading(false)
+      }
     }
-  }
+  }, [authHeaders])
 
   useEffect(() => {
-    fetchPatients()
-  }, [])
+    let ignore = false
+    async function load() {
+      if (!ignore) {
+        await fetchPatients()
+      }
+    }
+    load()
+    return () => {
+      ignore = true
+    }
+  }, [fetchPatients])
 
   const handleInputChange = (e) => {
     setFormData({
@@ -95,8 +121,8 @@ function PatientManagement({ onBack }) {
       const response = await fetch(url, {
         method: editingPatient ? 'PUT' : 'POST',
         headers: {
+          ...authHeaders,
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       })
@@ -106,10 +132,13 @@ function PatientManagement({ onBack }) {
         throw new Error(data.detail || 'Unable to save patient.')
       }
 
+      if (!isMountedRef.current) return
       setShowForm(false)
       await fetchPatients()
     } catch (err) {
-      setError(err.message)
+      if (isMountedRef.current) {
+        setError(err.message)
+      }
     }
   }
 
@@ -123,9 +152,7 @@ function PatientManagement({ onBack }) {
         `${API_URL}/patients/${patientId}`,
         {
           method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: authHeaders,
         }
       )
 
@@ -134,9 +161,12 @@ function PatientManagement({ onBack }) {
         throw new Error(data.detail || 'Unable to delete patient.')
       }
 
+      if (!isMountedRef.current) return
       await fetchPatients()
     } catch (err) {
-      setError(err.message)
+      if (isMountedRef.current) {
+        setError(err.message)
+      }
     }
   }
 

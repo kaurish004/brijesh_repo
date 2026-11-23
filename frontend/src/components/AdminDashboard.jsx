@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './AdminDashboard.css'
 
 const API_URL = 'http://127.0.0.1:8000'
@@ -14,11 +15,17 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
   const [dataLoading, setDataLoading] = useState(true)
   const [dataError, setDataError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   // Fetch dashboard data
   const fetchDashboardData = useCallback(async () => {
-    setDataError('')
-
     try {
       const token = sessionStorage.getItem('access_token')
 
@@ -56,6 +63,10 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
         appointmentsResponse.json(),
       ])
 
+      if (!isMountedRef.current) return
+
+      setDataError('')
+
       setStats({
         patients: patients.length,
         doctors: doctors.length,
@@ -86,16 +97,29 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
 
       setAppointments(enrichedAppointments.slice(0, 5))
     } catch (error) {
-      setDataError(error.message)
+      if (isMountedRef.current) {
+        setDataError(error.message)
+      }
     } finally {
-      setDataLoading(false)
-      setRefreshing(false)
+      if (isMountedRef.current) {
+        setDataLoading(false)
+        setRefreshing(false)
+      }
     }
   }, [])
 
   // Initial dashboard loading
   useEffect(() => {
-    fetchDashboardData()
+    let ignore = false
+    async function load() {
+      if (!ignore) {
+        await fetchDashboardData()
+      }
+    }
+    load()
+    return () => {
+      ignore = true
+    }
   }, [fetchDashboardData])
 
   // Refresh dashboard manually
@@ -119,13 +143,10 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
 
   return (
     <div className="dashboard-layout">
-
       {/* Sidebar */}
       <aside className="sidebar">
-
         <div className="sidebar-brand">
           <div className="sidebar-logo">+</div>
-
           <div>
             <h2>Smart OPD</h2>
             <p>Hospital Management</p>
@@ -135,7 +156,6 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
         <p className="menu-heading">MAIN MENU</p>
 
         <nav className="sidebar-menu">
-
           <button
             className="menu-item active"
             onClick={() => onNavigate('dashboard')}
@@ -155,6 +175,13 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
             onClick={() => onNavigate('doctors')}
           >
             ⚕ Doctors
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={() => onNavigate('intake')}
+          >
+            🎙 Multilingual Intake
           </button>
 
           <button
@@ -202,21 +229,17 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
           >
             ⚙ Settings
           </button>
-
         </nav>
 
         <button className="logout-button" onClick={onLogout}>
           ↪ Sign Out
         </button>
-
       </aside>
 
       {/* Main Content */}
       <main className="dashboard-main">
-
         {/* Header */}
         <header className="dashboard-header">
-
           <div>
             <h1>Dashboard Overview</h1>
             <p>Welcome back! Here's your hospital overview.</p>
@@ -232,7 +255,6 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
               <p>Administrator</p>
             </div>
           </div>
-
         </header>
 
         {/* Welcome Banner */}
@@ -248,7 +270,6 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
 
         {/* Statistics */}
         <section className="stats-grid">
-
           <div className="stat-card">
             <div className="stat-icon patients-icon">♙</div>
             <p>Total Patients</p>
@@ -276,7 +297,6 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
             <h2>—</h2>
             <span>Queue integration pending</span>
           </div>
-
         </section>
 
         {dataError && (
@@ -285,13 +305,13 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
 
         {/* Quick Actions */}
         <section className="dashboard-section">
-
           <div className="section-heading">
             <div>
               <h2>Quick Actions</h2>
               <p>Frequently used hospital operations</p>
-          </div>
-           <button
+            </div>
+
+            <button
               type="button"
               className={`refresh-button ${refreshing ? 'is-refreshing' : ''}`}
               onClick={handleRefresh}
@@ -303,7 +323,6 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
           </div>
 
           <div className="quick-actions">
-
             <button onClick={() => onNavigate('patients')}>
               <span>♙</span>
               Register Patient
@@ -314,24 +333,20 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
               Manage Doctors
             </button>
 
-            <button
-              onClick={() => alert('Appointment management coming next')}
-            >
-              <span>▣</span>
-              View Appointments
+            <button onClick={() => onNavigate('intake')}>
+              <span>🎙</span>
+              Multilingual Intake
             </button>
 
             <button onClick={() => onNavigate('users')}>
               <span>♧</span>
               Manage Users
             </button>
-
           </div>
         </section>
 
         {/* Recent Appointments */}
         <section className="dashboard-section">
-
           <div className="section-heading">
             <div>
               <h2>Recent Appointments</h2>
@@ -340,9 +355,7 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
           </div>
 
           <div className="appointments-table-wrapper">
-
             <table className="appointments-table">
-
               <thead>
                 <tr>
                   <th>Appointment ID</th>
@@ -354,7 +367,6 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
               </thead>
 
               <tbody>
-
                 {dataLoading ? (
                   <tr>
                     <td colSpan="5" className="table-message">
@@ -386,19 +398,14 @@ function AdminDashboard({ user, onLogout, onNavigate }) {
                     </tr>
                   ))
                 )}
-
               </tbody>
-
             </table>
-
           </div>
-
         </section>
 
         <footer className="dashboard-footer">
           Smart OPD Platform © 2026
         </footer>
-
       </main>
     </div>
   )

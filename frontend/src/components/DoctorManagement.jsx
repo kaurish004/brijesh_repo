@@ -1,5 +1,4 @@
-
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './DoctorManagement.css'
 
 const API_URL = 'http://127.0.0.1:8000'
@@ -23,17 +22,25 @@ function DoctorManagement({ onBack }) {
   const [showForm, setShowForm] = useState(false)
   const [editingDoctor, setEditingDoctor] = useState(null)
   const [form, setForm] = useState(emptyForm)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   const token = sessionStorage.getItem('access_token')
 
-  const authHeaders = {
-    Authorization: `Bearer ${token}`,
-  }
+  const authHeaders = useMemo(
+    () => ({
+      Authorization: `Bearer ${token}`,
+    }),
+    [token]
+  )
 
-  const fetchDoctors = async () => {
-    setLoading(true)
-    setError('')
-
+  const fetchDoctors = useCallback(async () => {
     try {
       const response = await fetch(`${API_URL}/doctors/`, {
         headers: authHeaders,
@@ -45,17 +52,32 @@ function DoctorManagement({ onBack }) {
         throw new Error(data.detail || 'Could not load doctors.')
       }
 
+      if (!isMountedRef.current) return
+      setError('')
       setDoctors(data)
     } catch (err) {
-      setError(err.message || 'Something went wrong.')
+      if (isMountedRef.current) {
+        setError(err.message || 'Something went wrong.')
+      }
     } finally {
-      setLoading(false)
+      if (isMountedRef.current) {
+        setLoading(false)
+      }
     }
-  }
+  }, [authHeaders])
 
   useEffect(() => {
-    fetchDoctors()
-  }, [])
+    let ignore = false
+    async function load() {
+      if (!ignore) {
+        await fetchDoctors()
+      }
+    }
+    load()
+    return () => {
+      ignore = true
+    }
+  }, [fetchDoctors])
 
   const filteredDoctors = useMemo(() => {
     const query = search.toLowerCase().trim()
@@ -140,6 +162,7 @@ function DoctorManagement({ onBack }) {
         throw new Error(data.detail || 'Could not save doctor.')
       }
 
+      if (!isMountedRef.current) return
       closeForm()
       setSuccess(
         editingDoctor
@@ -149,9 +172,13 @@ function DoctorManagement({ onBack }) {
 
       await fetchDoctors()
     } catch (err) {
-      setError(err.message || 'Something went wrong.')
+      if (isMountedRef.current) {
+        setError(err.message || 'Something went wrong.')
+      }
     } finally {
-      setSaving(false)
+      if (isMountedRef.current) {
+        setSaving(false)
+      }
     }
   }
 
@@ -180,10 +207,13 @@ function DoctorManagement({ onBack }) {
         throw new Error(data.detail || 'Could not delete doctor.')
       }
 
+      if (!isMountedRef.current) return
       setSuccess('Doctor deleted successfully.')
       await fetchDoctors()
     } catch (err) {
-      setError(err.message || 'Could not delete doctor.')
+      if (isMountedRef.current) {
+        setError(err.message || 'Could not delete doctor.')
+      }
     }
   }
 
