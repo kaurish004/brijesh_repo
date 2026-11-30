@@ -1,7 +1,9 @@
 
 import asyncio
+import logging
 import os
 import tempfile
+import unicodedata
 from pathlib import Path
 from threading import Lock
 
@@ -21,6 +23,8 @@ from backend.app.database import get_db
 from backend.app import models, schemas
 from backend.app.routers.auth import require_roles
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/intake",
@@ -45,7 +49,34 @@ ALLOWED_AUDIO_EXTENSIONS = {
     ".mpga",
 }
 
+CONTENT_TYPE_TO_EXTENSION = {
+    "audio/webm": ".webm",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/wave": ".wav",
+    "audio/mpeg": ".mp3",
+    "audio/mp3": ".mp3",
+    "audio/mp4": ".mp4",
+    "audio/x-m4a": ".m4a",
+    "audio/m4a": ".m4a",
+    "audio/ogg": ".ogg",
+}
+
+VAD_PARAMETERS = {
+    "threshold": 0.35,
+    "min_speech_duration_ms": 150,
+    "min_silence_duration_ms": 500,
+    "speech_pad_ms": 400,
+}
+
+SILENCE_HALLUCINATIONS = {"you", "you.", "thank you", "thank you.", "bye", "bye."}
+
 WHISPER_MODEL_SIZE = os.getenv("WHISPER_MODEL_SIZE", "base")
+WHISPER_LANGUAGE_SCRIPTS = {
+    "hi": ("Devanagari", 0x0900, 0x097F),
+    "pa": ("Gurmukhi", 0x0A00, 0x0A7F),
+}
+MIN_LANGUAGE_PROBABILITY = 0.6
 
 _whisper_model = None
 _whisper_lock = Lock()
@@ -73,29 +104,141 @@ def get_whisper_model():
     return _whisper_model
 
 
+def _is_speech_segment(segment) -> bool:
+    """Filter out Whisper silence/noise hallucinations using segment confidence."""
+    text = (getattr(segment, "text", "") or "").strip()
+    if not text:
+        return False
+
+    no_speech_prob = getattr(segment, "no_speech_prob", None)
+    avg_logprob = getattr(segment, "avg_logprob", None)
+
+    if no_speech_prob is not None and no_speech_prob >= 0.6:
+        return False
+
+    if (
+        no_speech_prob is not None
+        and avg_logprob is not None
+        and no_speech_prob > 0.4
+        and avg_logprob < -1.0
+    ):
+        return False
+
+    if (
+        text.lower() in SILENCE_HALLUCINATIONS
+        and no_speech_prob is not None
+        and no_speech_prob > 0.35
+    ):
+        return False
+
+    return True
+
+
 def run_whisper_transcription(audio_path: str, language: str):
     model = get_whisper_model()
 
-    segments, info = model.transcribe(
-        audio_path,
-        language=language,
-        beam_size=5,
-        vad_filter=True,
+    def _transcribe(use_vad: bool):
+        kwargs = {
+            "language": language,
+            "task": "transcribe",
+            "beam_size": 5,
+            "vad_filter": use_vad,
+            "condition_on_previous_text": False,
+            "no_speech_threshold": 0.6,
+        }
+        if use_vad:
+            kwargs["vad_parameters"] = VAD_PARAMETERS
+
+        segments, info = model.transcribe(audio_path, **kwargs)
+        kept = [
+            segment.text.strip()
+            for segment in segments
+            if _is_speech_segment(segment)
+        ]
+        return " ".join(kept).strip(), info, len(kept)
+
+    transcript, info, segment_count = _transcribe(use_vad=True)
+    vad_fallback_used = False
+
+    # If tuned VAD still filtered out a short or quiet clip, retry once without VAD
+    # while still enforcing segment speech-confidence checks to reject silence hallucinations.
+    if not transcript:
+        vad_fallback_used = True
+        transcript, info, segment_count = _transcribe(use_vad=False)
+
+    logger.info(
+        "Transcription finished: requested_lang=%s detected_lang=%s prob=%.4f segments=%d vad_fallback=%s",
+        language,
+        info.language,
+        float(info.language_probability),
+        segment_count,
+        vad_fallback_used,
     )
 
-    transcript = " ".join(
-        segment.text.strip()
-        for segment in segments
-        if segment.text.strip()
-    ).strip()
-
     return {
-        "transcript": transcript,
+        "transcript": unicodedata.normalize("NFC", transcript),
         "detected_language": info.language,
         "language_probability": round(
             float(info.language_probability), 4
         ),
     }
+
+
+def get_transcription_warnings(
+    transcript: str,
+    requested_language: str,
+    detected_language: str,
+    language_probability: float,
+) -> list[str]:
+    warnings = []
+
+    if detected_language != requested_language:
+        warnings.append(
+            "Whisper detected a different language than the one selected. "
+            "Review the transcript before saving."
+        )
+
+    if language_probability < MIN_LANGUAGE_PROBABILITY:
+        warnings.append(
+            "Whisper was uncertain about the spoken language. "
+            "Review and correct the transcript before saving."
+        )
+
+    script = WHISPER_LANGUAGE_SCRIPTS.get(requested_language)
+    if script:
+        script_name, script_start, script_end = script
+        letters = [
+            character
+            for character in transcript
+            if unicodedata.category(character).startswith("L")
+        ]
+        expected_script_letters = sum(
+            script_start <= ord(character) <= script_end
+            for character in letters
+        )
+
+        if (
+            not letters
+            or expected_script_letters / len(letters) < 0.6
+        ):
+            warnings.append(
+                f"The transcript may not be in {script_name} script. "
+                "Review and correct it before saving."
+            )
+
+    return warnings
+
+
+def _resolve_audio_extension(audio: UploadFile) -> str:
+    extension = Path(audio.filename or "").suffix.lower()
+    if extension in ALLOWED_AUDIO_EXTENSIONS:
+        return extension
+
+    if not extension and audio.content_type:
+        base_mime = audio.content_type.split(";")[0].strip().lower()
+        return CONTENT_TYPE_TO_EXTENSION.get(base_mime, "")
+
+    return extension
 
 
 @router.post("/transcribe")
@@ -106,15 +249,16 @@ async def transcribe_patient_audio(
         require_roles("Admin", "Receptionist")
     ),
 ):
+    normalized_language = language.strip().lower()
     supported_languages = {"en", "hi", "pa"}
 
-    if language not in supported_languages:
+    if normalized_language not in supported_languages:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Supported languages are en, hi and pa.",
         )
 
-    extension = Path(audio.filename or "").suffix.lower()
+    extension = _resolve_audio_extension(audio)
 
     if extension not in ALLOWED_AUDIO_EXTENSIONS:
         raise HTTPException(
@@ -158,7 +302,7 @@ async def transcribe_patient_audio(
             result = await asyncio.to_thread(
                 run_whisper_transcription,
                 temp_path,
-                language,
+                normalized_language,
             )
         except Exception as exc:
             raise HTTPException(
@@ -171,13 +315,21 @@ async def transcribe_patient_audio(
 
         if not result["transcript"]:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="No speech could be recognized.",
             )
 
+        transcription_warnings = get_transcription_warnings(
+            result["transcript"],
+            normalized_language,
+            result["detected_language"],
+            result["language_probability"],
+        )
+
         return {
             **result,
-            "requested_language": language,
+            "requested_language": normalized_language,
+            "transcription_warnings": transcription_warnings,
             "requires_review": True,
             "saved": False,
         }

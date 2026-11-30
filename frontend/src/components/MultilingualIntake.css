@@ -218,6 +218,16 @@
   border: 1px solid #fecaca;
 }
 
+.intake-warning {
+  padding: 14px;
+  border-radius: 8px;
+  margin-bottom: 18px;
+  font-size: 14px;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+}
+
 .intake-success {
   color: #166534;
   background: #f0fdf4;

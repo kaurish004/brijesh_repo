@@ -1,4 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  buildTranscriptionFormData,
+  extractErrorMessage,
+  getSpeechRecognitionConstructor,
+  getSpeechRecognitionLanguage,
+  getTranscriptionScriptWarning,
+  isValidRecordedBlob,
+  selectSupportedAudioMimeType,
+} from '../utils/audioIntake'
 import './MultilingualIntake.css'
 
 const API_URL = 'http://127.0.0.1:8000'
@@ -40,14 +49,21 @@ function MultilingualIntake({ user, onBack, onLogout }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const [dictating, setDictating] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [transcriptionWarning, setTranscriptionWarning] = useState('')
 
   const mediaRecorderRef = useRef(null)
+  const speechRecognitionRef = useRef(null)
   const streamRef = useRef(null)
   const audioChunksRef = useRef([])
+  const recordingTimerRef = useRef(null)
   const isMountedRef = useRef(true)
+
+  const speechRecognitionSupported = Boolean(getSpeechRecognitionConstructor())
 
   useEffect(() => {
     isMountedRef.current = true
@@ -164,6 +180,7 @@ function MultilingualIntake({ user, onBack, onLogout }) {
     setAdditionalNotes('')
     setConfirmed(false)
     setMessage('')
+    setTranscriptionWarning('')
     loadExistingIntake(appointmentId)
   }
 
@@ -195,18 +212,59 @@ function MultilingualIntake({ user, onBack, onLogout }) {
     }))
   }
 
+  const clearRecordingTimer = () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current)
+      recordingTimerRef.current = null
+    }
+  }
+
   const stopRecording = () => {
-    if (
-      mediaRecorderRef.current &&
-      mediaRecorderRef.current.state !== 'inactive'
-    ) {
-      mediaRecorderRef.current.stop()
+    clearRecordingTimer()
+    const recorder = mediaRecorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      if (typeof recorder.requestData === 'function') {
+        try {
+          recorder.requestData()
+        } catch {
+          // Some browsers throw if requestData is called right as stopping.
+        }
+      }
+      recorder.stop()
+    }
+  }
+
+  const requestMicrophoneStream = async () => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      })
+    } catch (err) {
+      if (
+        err?.name === 'NotAllowedError' ||
+        err?.name === 'PermissionDeniedError' ||
+        err?.name === 'NotFoundError'
+      ) {
+        throw err
+      }
+      // Fall back to default audio constraints on picky drivers.
+      return navigator.mediaDevices.getUserMedia({ audio: true })
     }
   }
 
   const startRecording = async () => {
+    if (recording || transcribing || dictating) {
+      return
+    }
+
     setError('')
     setMessage('')
+    setTranscriptionWarning('')
 
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setError('Audio recording is not supported by this browser.')
@@ -214,39 +272,86 @@ function MultilingualIntake({ user, onBack, onLogout }) {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-      })
+      const stream = await requestMicrophoneStream()
+      const activeLanguage = language
 
       streamRef.current = stream
       audioChunksRef.current = []
 
-      const recorder = new MediaRecorder(stream)
+      const mimeType = selectSupportedAudioMimeType(window.MediaRecorder)
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream)
       mediaRecorderRef.current = recorder
 
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
+        if (event.data && event.data.size > 0) {
           audioChunksRef.current.push(event.data)
         }
       }
 
+      recorder.onerror = () => {
+        clearRecordingTimer()
+        stream.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+        audioChunksRef.current = []
+        if (isMountedRef.current) {
+          setRecording(false)
+          setError(
+            'Audio recording failed. Please try again or use Live Chrome Dictation.'
+          )
+        }
+      }
+
       recorder.onstop = async () => {
+        clearRecordingTimer()
         stream.getTracks().forEach((track) => track.stop())
         streamRef.current = null
 
-        const audioBlob = new Blob(audioChunksRef.current, {
-          type: recorder.mimeType || 'audio/webm',
+        const chunks = audioChunksRef.current
+        audioChunksRef.current = []
+
+        const audioBlob = new Blob(chunks, {
+          type: recorder.mimeType || mimeType || 'audio/webm',
         })
 
-        await transcribeAudio(audioBlob)
+        if (!isValidRecordedBlob(audioBlob)) {
+          if (isMountedRef.current) {
+            setRecording(false)
+            setError(
+              'Recording was too short or empty. Please speak clearly and try again.'
+            )
+          }
+          return
+        }
+
+        await transcribeAudio(audioBlob, activeLanguage)
       }
 
-      recorder.start()
+      // Collect audio chunks every 250ms so speech is captured continuously.
+      recorder.start(250)
+      setRecordingSeconds(0)
+      recordingTimerRef.current = setInterval(() => {
+        if (isMountedRef.current) {
+          setRecordingSeconds((seconds) => seconds + 1)
+        }
+      }, 1000)
       setRecording(true)
-    } catch {
-      setError(
-        'Microphone access failed. Check browser permissions or enter symptoms manually.'
-      )
+    } catch (err) {
+      clearRecordingTimer()
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setError(
+          'Microphone permission was denied. Allow microphone access in Chrome or enter symptoms manually.'
+        )
+      } else if (err?.name === 'NotFoundError') {
+        setError(
+          'No microphone was found. Connect a microphone or enter symptoms manually.'
+        )
+      } else {
+        setError(
+          'Microphone access failed. Check Chrome permissions or enter symptoms manually.'
+        )
+      }
     }
   }
 
@@ -255,22 +360,95 @@ function MultilingualIntake({ user, onBack, onLogout }) {
     stopRecording()
   }
 
-  const transcribeAudio = async (audioBlob) => {
-    setTranscribing(true)
+  const startLiveDictation = () => {
+    if (recording || transcribing || dictating) return
+
+    const SpeechRecognition = getSpeechRecognitionConstructor()
+    if (!SpeechRecognition) {
+      setError('Live dictation is only supported in Chrome/Edge.')
+      return
+    }
+
     setError('')
+    setMessage('')
+    setTranscriptionWarning('')
 
     try {
-      const extension = audioBlob.type.includes('mp4')
-        ? 'mp4'
-        : audioBlob.type.includes('ogg')
-          ? 'ogg'
-          : audioBlob.type.includes('wav')
-            ? 'wav'
-            : 'webm'
+      const recognition = new SpeechRecognition()
+      recognition.lang = getSpeechRecognitionLanguage(language)
+      recognition.continuous = true
+      recognition.interimResults = false
 
-      const formData = new FormData()
-      formData.append('audio', audioBlob, `recording.${extension}`)
-      formData.append('language', language)
+      let capturedAny = false
+
+      recognition.onresult = (event) => {
+        const finalChunks = []
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          if (event.results[i].isFinal) {
+            const text = event.results[i][0]?.transcript?.trim()
+            if (text) finalChunks.push(text)
+          }
+        }
+        if (finalChunks.length > 0 && isMountedRef.current) {
+          capturedAny = true
+          const addition = finalChunks.join(' ')
+          const scriptWarning = getTranscriptionScriptWarning(addition, language)
+          if (scriptWarning) {
+            setTranscriptionWarning(scriptWarning)
+          }
+          setTranscript((previous) =>
+            previous ? `${previous} ${addition}` : addition
+          )
+          setConfirmed(false)
+          setMessage('Live dictation captured. Please review and edit before saving.')
+        }
+      }
+
+      recognition.onerror = (event) => {
+        if (!isMountedRef.current) return
+        setDictating(false)
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setError('Microphone permission was denied for Chrome dictation.')
+        } else if (event.error === 'no-speech') {
+          setError('No speech was detected. Please speak clearly and try again.')
+        } else if (event.error !== 'aborted') {
+          setError(`Live dictation failed (${event.error}). Try voice recording or type manually.`)
+        }
+      }
+
+      recognition.onend = () => {
+        speechRecognitionRef.current = null
+        if (isMountedRef.current) {
+          setDictating(false)
+          if (!capturedAny) {
+            setMessage('')
+          }
+        }
+      }
+
+      speechRecognitionRef.current = recognition
+      recognition.start()
+      setDictating(true)
+    } catch {
+      setDictating(false)
+      setError('Could not start Chrome live dictation. Please use voice recording or type manually.')
+    }
+  }
+
+  const stopLiveDictation = () => {
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.stop()
+    }
+    setDictating(false)
+  }
+
+  const transcribeAudio = async (audioBlob, activeLanguage = language) => {
+    setTranscribing(true)
+    setError('')
+    setTranscriptionWarning('')
+
+    try {
+      const formData = buildTranscriptionFormData(audioBlob, activeLanguage)
 
       const response = await fetch(`${API_URL}/intake/transcribe`, {
         method: 'POST',
@@ -278,22 +456,41 @@ function MultilingualIntake({ user, onBack, onLogout }) {
         body: formData,
       })
 
-      const data = await response.json()
-
       if (!response.ok) {
-        throw new Error(data.detail || 'Transcription failed.')
+        throw new Error(
+          await extractErrorMessage(response, 'Transcription failed.')
+        )
+      }
+
+      const data = await response.json()
+      const recognizedText = String(data?.transcript || '').trim()
+
+      if (!recognizedText) {
+        throw new Error('No speech could be recognized.')
+      }
+
+      const warnings = Array.isArray(data?.transcription_warnings)
+        ? data.transcription_warnings.filter((warning) => typeof warning === 'string')
+        : []
+      const scriptWarning = getTranscriptionScriptWarning(
+        recognizedText,
+        activeLanguage
+      )
+      if (scriptWarning && !warnings.includes(scriptWarning)) {
+        warnings.push(scriptWarning)
       }
 
       if (!isMountedRef.current) return
       setTranscript((previous) =>
-        previous ? `${previous} ${data.transcript}` : data.transcript
+        previous ? `${previous} ${recognizedText}` : recognizedText
       )
+      setTranscriptionWarning(warnings.join(' '))
 
       setConfirmed(false)
       setMessage('Transcription completed. Please review and edit it.')
     } catch (err) {
       if (isMountedRef.current) {
-        setError(err.message)
+        setError(err.message || 'Transcription failed.')
       }
     } finally {
       if (isMountedRef.current) {
@@ -391,11 +588,15 @@ function MultilingualIntake({ user, onBack, onLogout }) {
 
   useEffect(() => {
     return () => {
+      clearRecordingTimer()
       if (
         mediaRecorderRef.current &&
         mediaRecorderRef.current.state !== 'inactive'
       ) {
         mediaRecorderRef.current.stop()
+      }
+      if (speechRecognitionRef.current) {
+        speechRecognitionRef.current.stop()
       }
 
       streamRef.current?.getTracks().forEach((track) => track.stop())
@@ -440,6 +641,11 @@ function MultilingualIntake({ user, onBack, onLogout }) {
       <main className="intake-content">
         {error && <div className="intake-error">{error}</div>}
         {message && <div className="intake-success">{message}</div>}
+        {transcriptionWarning && (
+          <div className="intake-warning" role="alert">
+            {transcriptionWarning}
+          </div>
+        )}
 
         <section className="intake-card">
           <h2>1. Select Appointment</h2>
@@ -542,7 +748,7 @@ function MultilingualIntake({ user, onBack, onLogout }) {
                   <button
                     type="button"
                     onClick={startRecording}
-                    disabled={transcribing}
+                    disabled={transcribing || dictating}
                   >
                     Start Voice Recording
                   </button>
@@ -556,7 +762,42 @@ function MultilingualIntake({ user, onBack, onLogout }) {
                   </button>
                 )}
 
-                {recording && <span>Recording...</span>}
+                {speechRecognitionSupported && !dictating && (
+                  <button
+                    type="button"
+                    onClick={startLiveDictation}
+                    disabled={recording || transcribing}
+                  >
+                    Live Chrome Dictation
+                  </button>
+                )}
+
+                {dictating && (
+                  <button
+                    type="button"
+                    className="stop-recording"
+                    onClick={stopLiveDictation}
+                  >
+                    Stop Dictation
+                  </button>
+                )}
+
+                {transcript && !recording && !dictating && !transcribing && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTranscript('')
+                      setConfirmed(false)
+                      setMessage('')
+                      setTranscriptionWarning('')
+                    }}
+                  >
+                    Clear Text
+                  </button>
+                )}
+
+                {recording && <span>Recording... {recordingSeconds}s</span>}
+                {dictating && <span>Listening (Chrome live dictation)...</span>}
                 {transcribing && <span>Transcribing audio...</span>}
               </div>
 
@@ -706,7 +947,7 @@ function MultilingualIntake({ user, onBack, onLogout }) {
               <button
                 type="submit"
                 className="save-intake-button"
-                disabled={saving || recording || transcribing}
+                disabled={saving || recording || dictating || transcribing}
               >
                 {saving ? 'Saving...' : 'Save Patient Intake'}
               </button>

@@ -524,3 +524,293 @@ def test_transcribe_whisper_failure_mocked(intake_context, monkeypatch):
     )
     assert response.status_code == 503
     assert "Speech recognition is unavailable" in response.json()["detail"]
+
+
+def test_transcribe_missing_audio_returns_422(intake_context):
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "en"},
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("submitted_language", "expected_language"),
+    [("en", "en"), ("hi", "hi"), ("pa", "pa"), (" HI ", "hi")],
+)
+def test_transcribe_passes_selected_language(
+    intake_context,
+    monkeypatch,
+    submitted_language,
+    expected_language,
+):
+    from backend.app.routers import intake
+
+    captured = {}
+
+    def fake_transcription(audio_path, language):
+        captured["language"] = language
+        return {
+            "transcript": "Sample patient complaint",
+            "detected_language": language,
+            "language_probability": 0.95,
+        }
+
+    monkeypatch.setattr(
+        intake,
+        "run_whisper_transcription",
+        fake_transcription,
+    )
+
+    files = {"audio": ("recording.webm", b"webm audio bytes", "audio/webm")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": submitted_language},
+        files=files,
+    )
+    assert response.status_code == 200
+    assert captured["language"] == expected_language
+    assert response.json()["requested_language"] == expected_language
+
+
+def test_transcribe_warns_without_rewriting_wrong_script(
+    intake_context,
+    monkeypatch,
+):
+    from backend.app.routers import intake
+
+    def fake_transcription(audio_path, language):
+        return {
+            "transcript": "Mainu bukhar hai",
+            "detected_language": language,
+            "language_probability": 0.95,
+        }
+
+    monkeypatch.setattr(
+        intake,
+        "run_whisper_transcription",
+        fake_transcription,
+    )
+
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "pa"},
+        files={"audio": ("recording.wav", b"wav audio bytes", "audio/wav")},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["transcript"] == "Mainu bukhar hai"
+    assert any("Gurmukhi" in warning for warning in data["transcription_warnings"])
+
+
+def test_whisper_retries_without_vad_when_vad_returns_empty(monkeypatch):
+    from types import SimpleNamespace
+    from backend.app.routers import intake
+
+    calls = []
+
+    class FakeModel:
+        def transcribe(
+            self,
+            audio_path,
+            language,
+            task,
+            beam_size,
+            vad_filter,
+            **kwargs,
+        ):
+            calls.append((language, task, vad_filter))
+            if vad_filter:
+                return [], SimpleNamespace(language=language, language_probability=0.5)
+            return [SimpleNamespace(text="ਮੈਨੂੰ ਬੁਖਾਰ ਹੈ")], SimpleNamespace(
+                language=language, language_probability=0.92
+            )
+
+    monkeypatch.setattr(intake, "get_whisper_model", lambda: FakeModel())
+
+    result = intake.run_whisper_transcription("dummy.webm", "pa")
+    assert calls == [("pa", "transcribe", True), ("pa", "transcribe", False)]
+    assert result["transcript"] == "ਮੈਨੂੰ ਬੁਖਾਰ ਹੈ"
+    assert result["detected_language"] == "pa"
+
+
+@pytest.mark.parametrize(
+    ("language", "transcript"),
+    [
+        ("en", "I have a headache."),
+        ("hi", "मुझे सिरदर्द है।"),
+        ("pa", "ਮੈਨੂੰ ਸਿਰ ਦਰਦ ਹੈ।"),
+    ],
+)
+def test_whisper_uses_selected_language_and_transcription_task(
+    monkeypatch,
+    language,
+    transcript,
+):
+    from types import SimpleNamespace
+    from backend.app.routers import intake
+
+    calls = []
+
+    class FakeModel:
+        def transcribe(self, audio_path, **kwargs):
+            calls.append(kwargs)
+            return [SimpleNamespace(text=transcript)], SimpleNamespace(
+                language=language,
+                language_probability=0.95,
+            )
+
+    monkeypatch.setattr(intake, "get_whisper_model", lambda: FakeModel())
+
+    result = intake.run_whisper_transcription("dummy.wav", language)
+
+    assert len(calls) == 1
+    assert calls[0]["language"] == language
+    assert calls[0]["task"] == "transcribe"
+    assert result["transcript"] == transcript
+
+
+@pytest.mark.parametrize(
+    ("language", "wrong_script_transcript", "expected_script"),
+    [
+        ("hi", "Mujhe bukhar hai", "Devanagari"),
+        ("hi", "مجھے بخار ہے", "Devanagari"),
+        ("pa", "Mainu bukhar hai", "Gurmukhi"),
+        ("pa", "مجھے بخار ہے", "Gurmukhi"),
+    ],
+)
+def test_transcription_warnings_detect_wrong_indic_scripts(
+    language,
+    wrong_script_transcript,
+    expected_script,
+):
+    from backend.app.routers import intake
+
+    warnings = intake.get_transcription_warnings(
+        wrong_script_transcript,
+        language,
+        language,
+        0.95,
+    )
+
+    assert any(expected_script in warning for warning in warnings)
+
+
+@pytest.mark.parametrize(
+    ("language", "transcript"),
+    [
+        ("en", "I have a headache."),
+        ("hi", "मुझे सिरदर्द है।"),
+        ("pa", "ਮੈਨੂੰ ਸਿਰ ਦਰਦ ਹੈ।"),
+    ],
+)
+def test_transcription_warnings_accept_expected_scripts(language, transcript):
+    from backend.app.routers import intake
+
+    assert intake.get_transcription_warnings(
+        transcript,
+        language,
+        language,
+        0.95,
+    ) == []
+
+
+def test_transcription_warnings_detect_language_mismatch_and_uncertainty():
+    from backend.app.routers import intake
+
+    warnings = intake.get_transcription_warnings(
+        "Patient has fever",
+        "hi",
+        "en",
+        0.4,
+    )
+
+    assert any("different language" in warning for warning in warnings)
+    assert any("uncertain" in warning for warning in warnings)
+    assert any("Devanagari" in warning for warning in warnings)
+
+
+def test_whisper_rejects_silence_hallucination(intake_context, monkeypatch):
+    from types import SimpleNamespace
+    from backend.app.routers import intake
+
+    class FakeModel:
+        def transcribe(self, audio_path, language, beam_size, vad_filter, **kwargs):
+            if vad_filter:
+                return [], SimpleNamespace(language=language, language_probability=0.5)
+            # Simulate Whisper's "You" hallucination on silent audio.
+            hallucinated = SimpleNamespace(
+                text="You",
+                no_speech_prob=0.695,
+                avg_logprob=-0.896,
+            )
+            return [hallucinated], SimpleNamespace(
+                language=language, language_probability=0.8
+            )
+
+    monkeypatch.setattr(intake, "get_whisper_model", lambda: FakeModel())
+
+    files = {"audio": ("silent.webm", b"webm silent bytes", "audio/webm")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "en"},
+        files=files,
+    )
+    assert response.status_code == 422
+    assert "No speech could be recognized" in response.json()["detail"]
+
+
+def test_transcribe_infers_extension_from_content_type(
+    intake_context,
+    monkeypatch,
+):
+    from backend.app.routers import intake
+
+    captured = {}
+
+    def fake_transcription(audio_path, language):
+        captured["path"] = audio_path
+        return {
+            "transcript": "I got fever and headache yesterday.",
+            "detected_language": language,
+            "language_probability": 0.96,
+        }
+
+    monkeypatch.setattr(
+        intake,
+        "run_whisper_transcription",
+        fake_transcription,
+    )
+
+    files = {"audio": ("recording", b"webm audio bytes", "audio/webm;codecs=opus")}
+    response = intake_context["client"].post(
+        "/intake/transcribe",
+        data={"language": "en"},
+        files=files,
+    )
+    assert response.status_code == 200
+    assert captured["path"].endswith(".webm")
+    assert response.json()["transcript"] == "I got fever and headache yesterday."
+
+
+def test_appointment_intake_404_then_create_and_get(intake_context):
+    appointment = create_test_appointment(intake_context)
+
+    missing_response = intake_context["client"].get(
+        f"/intake/appointments/{appointment.id}"
+    )
+    assert missing_response.status_code == 404
+
+    create_response = intake_context["client"].post(
+        f"/intake/appointments/{appointment.id}",
+        json=valid_intake_payload(intake_context["patient"].id, "pa"),
+    )
+    assert create_response.status_code == 201
+
+    get_response = intake_context["client"].get(
+        f"/intake/appointments/{appointment.id}"
+    )
+    assert get_response.status_code == 200
+    assert get_response.json()["appointment_id"] == appointment.id
+    assert get_response.json()["language"] == "pa"
